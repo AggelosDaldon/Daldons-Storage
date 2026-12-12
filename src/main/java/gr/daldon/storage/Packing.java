@@ -1,0 +1,114 @@
+package gr.daldon.storage;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.NonNullList;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+
+final class Packing {
+    private static final String CARDBOARD_NAMESPACE = "daldons_cardboard_boxes";
+    static final int INPUT = 15, OUTPUT = 16;
+    record Result(ItemStack box, List<Integer> moved) {}
+
+    static boolean acceptsBox(ItemStack stack) {
+        return isShulker(stack) || isCardboard(stack) || stack.getCapability(ForgeCapabilities.ITEM_HANDLER).isPresent();
+    }
+
+    private static boolean isShulker(ItemStack stack) {
+        return stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock;
+    }
+
+    private static boolean isCardboard(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem)) return false;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null || !CARDBOARD_NAMESPACE.equals(id.getNamespace())) return false;
+        if ("cardboard_box".equals(id.getPath())) return true;
+        for (DyeColor color : DyeColor.values()) {
+            if ((color.getName() + "_cardboard_box").equals(id.getPath())) return true;
+        }
+        return false;
+    }
+
+    static Result plan(SimpleContainer packing) {
+        ItemStack input = packing.getItem(INPUT);
+        if (input.isEmpty() || !packing.getItem(OUTPUT).isEmpty()) return null;
+        ItemStack box = input.copyWithCount(1);
+        List<Integer> moved = new ArrayList<>(INPUT);
+        boolean cardboard = isCardboard(box);
+        if (isShulker(box) || cardboard) {
+            BlockEntityType<?> type = cardboard
+                ? ForgeRegistries.BLOCK_ENTITY_TYPES.getValue(new ResourceLocation(CARDBOARD_NAMESPACE, "cardboard_box"))
+                : BlockEntityType.SHULKER_BOX;
+            if (type == null) return null;
+            var slots = NonNullList.withSize(27, ItemStack.EMPTY);
+            CompoundTag tag = BlockItem.getBlockEntityData(box);
+            if (tag == null) tag = new CompoundTag();
+            else tag = tag.copy();
+            // A generated-loot box has a deferred inventory and cannot be repacked safely.
+            if (tag.contains("LootTable")) return null;
+            ContainerHelper.loadAllItems(tag, slots);
+            for (int i = 0; i < INPUT; i++) moved.add(insertInventory(slots, packing.getItem(i), cardboard));
+            ContainerHelper.saveAllItems(tag, slots);
+            BlockItem.setBlockEntityData(box, type, tag);
+        } else {
+            var handler = box.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+            if (handler == null) return null;
+            for (int i = 0; i < INPUT; i++) {
+                ItemStack original = packing.getItem(i);
+                if (original.isEmpty() || original.getItem() instanceof CrateKit || acceptsBox(original)) {
+                    moved.add(0);
+                    continue;
+                }
+                ItemStack remainder = original.copy();
+                // Fill compatible partial stacks before blank slots.
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int j = 0; j < handler.getSlots() && !remainder.isEmpty(); j++) {
+                        if (handler.getStackInSlot(j).isEmpty() == (pass == 1)) {
+                            remainder = handler.insertItem(j, remainder, false);
+                        }
+                    }
+                }
+                moved.add(original.getCount() - remainder.getCount());
+            }
+            ItemStack restored = ItemStack.of(box.save(new CompoundTag()));
+            var restoredHandler = restored.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+            if (restoredHandler == null || restoredHandler.getSlots() != handler.getSlots()) return null;
+            for (int i = 0; i < handler.getSlots(); i++) {
+                if (!ItemStack.matches(handler.getStackInSlot(i), restoredHandler.getStackInSlot(i))) return null;
+            }
+        }
+        return moved.stream().anyMatch(count -> count > 0) ? new Result(box, moved) : null;
+    }
+
+    private static int insertInventory(NonNullList<ItemStack> slots, ItemStack item, boolean cardboard) {
+        if (item.isEmpty() || item.getItem() instanceof CrateKit || isCardboard(item)) return 0;
+        if (!cardboard && (!item.getItem().canFitInsideContainerItems() || acceptsBox(item))) return 0;
+        int left = item.getCount();
+        for (int pass = 0; pass < 2; pass++) {
+            for (int j = 0; j < slots.size() && left > 0; j++) {
+                ItemStack existing = slots.get(j);
+                if (pass == 0 && !existing.isEmpty() && ItemStack.isSameItemSameTags(item, existing)
+                    && item.areCapsCompatible(existing)) {
+                    int moved = Math.min(left, Math.max(0, item.getMaxStackSize() - existing.getCount()));
+                    existing.grow(moved);
+                    left -= moved;
+                } else if (pass == 1 && existing.isEmpty()) {
+                    int moved = Math.min(left, item.getMaxStackSize());
+                    slots.set(j, item.copyWithCount(moved));
+                    left -= moved;
+                }
+            }
+        }
+        return item.getCount() - left;
+    }
+}

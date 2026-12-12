@@ -1,0 +1,163 @@
+package gr.daldon.storage;
+
+import java.util.UUID;
+import net.minecraft.core.*;
+import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.*;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.gametest.*;
+
+@GameTestHolder(Storage.ID)
+@PrefixGameTestTemplate(false)
+public final class StorageGameTests {
+    @GameTest(template = "empty")
+    public static void bulkInventoryAndAutomation(GameTestHelper test) {
+        Vault vault = vault(test);
+        ItemStack stone = new ItemStack(Items.COBBLESTONE);
+        test.assertTrue(vault.capacity() == 270 && vault.insert(stone, 1024) == 1024, "Base capacity and aggregate insertion");
+        test.assertTrue(vault.entries().size() == 1 && vault.used() == 16, "One visible row, sixteen slots");
+        test.assertTrue(vault.upgrade() && vault.capacity() == 297, "One upgrade adds 27 slots");
+        var handler = vault.getCapability(ForgeCapabilities.ITEM_HANDLER).orElseThrow(AssertionError::new);
+        test.assertTrue(handler.extractItem(0, 64, true).getCount() == 64 && vault.used() == 16, "Simulation preserves stock");
+        test.assertTrue(handler.extractItem(0, 64, false).getCount() == 64 && vault.used() == 15, "Forge extraction works");
+        ItemStack different = new ItemStack(Items.COBBLESTONE);
+        different.setHoverName(net.minecraft.network.chat.Component.literal("Marked"));
+        test.assertTrue(vault.insert(different, 1) == 1 && vault.entries().size() == 2, "NBT variants stay distinct");
+        Vault copy = new Vault(vault.getBlockPos(), vault.getBlockState());
+        copy.load(vault.saveWithoutMetadata());
+        test.assertTrue(copy.entries().size() == 2 && copy.used() == 16 && copy.capacity() == 297, "Vault saves slots, variants, and upgrades");
+        copy.lock.claim(UUID.randomUUID());
+        copy.lock.set(7);
+        test.assertTrue(copy.lock.matches(7) && !copy.lock.matches(70), "PIN with leading zeroes");
+        var protectedHandler = copy.getCapability(ForgeCapabilities.ITEM_HANDLER).orElseThrow(AssertionError::new);
+        test.assertTrue(protectedHandler.getSlots() == 0 && protectedHandler.extractItem(0, 64, false).isEmpty(),
+            "Automation cannot bypass a locked vault");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void packOnlyStagedItems(GameTestHelper test) {
+        SimpleContainer slots = new SimpleContainer(Packing.OUTPUT + 1);
+        ItemStack shulker = new ItemStack(Items.BLUE_SHULKER_BOX);
+        shulker.setHoverName(net.minecraft.network.chat.Component.literal("Trip supplies"));
+        slots.setItem(Packing.INPUT, shulker);
+        slots.setItem(0, new ItemStack(Items.BREAD, 19));
+        slots.setItem(2, new ItemStack(Items.APPLE, 13));
+        slots.setItem(3, new ItemStack(Items.RED_SHULKER_BOX));
+        var result = Packing.plan(slots);
+        test.assertTrue(result != null && result.moved().get(0) == 19 && result.moved().get(2) == 13
+            && result.moved().get(3) == 0, "Packing selects staged food and refuses nested boxes");
+        NonNullList<ItemStack> contents = NonNullList.withSize(27, ItemStack.EMPTY);
+        CompoundTag tag = BlockItem.getBlockEntityData(result.box());
+        ContainerHelper.loadAllItems(tag, contents);
+        test.assertTrue(result.box().is(Items.BLUE_SHULKER_BOX) && "Trip supplies".equals(result.box().getHoverName().getString()),
+            "Box color and name survive");
+        test.assertTrue(contents.get(0).getCount() == 19 && contents.get(1).getCount() == 13, "Items are saved in the packed box");
+        slots.setItem(Packing.INPUT, result.box());
+        slots.setItem(0, new ItemStack(Items.BREAD, 50));
+        slots.setItem(2, ItemStack.EMPTY);
+        var refill = Packing.plan(slots);
+        test.assertTrue(refill != null, "Refilling a partially packed box works");
+        ContainerHelper.loadAllItems(BlockItem.getBlockEntityData(refill.box()), contents);
+        test.assertTrue(contents.get(0).getCount() == 64 && contents.get(1).getCount() == 13
+            && contents.get(2).getCount() == 5, "Refilling tops up existing stacks and preserves other items");
+        slots.setItem(Packing.OUTPUT, refill.box());
+        test.assertTrue(Packing.plan(slots) == null, "Existing output blocks packing");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void installedCardboardBoxRoundTrip(GameTestHelper test) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("daldons_cardboard_boxes")) {
+            test.succeed();
+            return;
+        }
+        var registry = net.minecraftforge.registries.ForgeRegistries.ITEMS;
+        var boxId = new net.minecraft.resources.ResourceLocation("daldons_cardboard_boxes", "blue_cardboard_box");
+        var item = registry.getValue(boxId);
+        test.assertTrue(item instanceof BlockItem, "Daldon's color variant is registered");
+        var box = new ItemStack(item);
+        box.addTagElement("BlockEntityTag", new CompoundTag());
+        box.getTagElement("BlockEntityTag").putString("CustomName",
+            net.minecraft.network.chat.Component.Serializer.toJson(net.minecraft.network.chat.Component.literal("Food supply")));
+        SimpleContainer slots = new SimpleContainer(Packing.OUTPUT + 1);
+        slots.setItem(Packing.INPUT, box);
+        slots.setItem(0, new ItemStack(Items.COOKED_BEEF, 23));
+        slots.setItem(1, box.copy());
+        Packing.Result packed = Packing.plan(slots);
+        test.assertTrue(packed != null && packed.moved().get(0) == 23 && packed.moved().get(1) == 0,
+            "The original Cardboard Box accepts selected food and refuses nested cardboard");
+        BlockPos target = test.absolutePos(new BlockPos(4, 2, 4));
+        Block block = ((BlockItem) item).getBlock();
+        var state = block.defaultBlockState();
+        test.getLevel().setBlock(target, state, Block.UPDATE_ALL);
+        block.setPlacedBy(test.getLevel(), target, state, null, packed.box());
+        var entity = test.getLevel().getBlockEntity(target);
+        test.assertTrue(entity instanceof Container inventory && inventory.getItem(0).getCount() == 23
+            && inventory.getItem(0).is(Items.COOKED_BEEF)
+            && ((Nameable) entity).getName().getString().equals("Food supply"), "Placed box preserves content and label");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void crateLifecycle(GameTestHelper test) {
+        var world = test.getLevel();
+        var player = new net.minecraft.server.level.ServerPlayer(world.getServer(), world,
+            new com.mojang.authlib.GameProfile(UUID.randomUUID(), "crate-test"));
+        BlockPos target = test.absolutePos(new BlockPos(4, 2, 4));
+        BlockPos support = target.below();
+        world.setBlock(support, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        player.moveTo(target.getX() + 0.5, target.getY(), target.getZ() - 3.5, 0, 0);
+        ItemStack kit = new ItemStack(Storage.KITS.get(1).get());
+        var hit = new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false);
+        var context = new UseOnContext(world, player, InteractionHand.MAIN_HAND, kit, hit);
+        test.assertTrue(ContainerBlock.place(context, 1).consumesAction(), "Crate kit places");
+        var state = world.getBlockState(target);
+        Direction front = state.getValue(ContainerBlock.FACING);
+        BlockPos anchor = target.relative(front.getClockWise());
+        Vault vault = (Vault) world.getBlockEntity(anchor);
+        test.assertTrue(vault != null && vault.lock.isOwner(player) && state.getValue(ContainerBlock.WOOD) == 1, "Anchor, ownership and wood");
+        var savedLink = TerminalBlock.Link.read(TerminalBlock.Link.of(vault).save());
+        test.assertTrue(savedLink != null && savedLink.resolve(player.server) == vault, "Serialized link resolves original vault");
+        var explosion = world.explode(null, target.getX() + 0.5, target.getY() + 1, target.getZ() + 0.5, 4, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+        test.assertTrue(world.getBlockEntity(anchor) == vault && !explosion.getToBlow().contains(anchor), "TNT leaves vault intact");
+        test.assertTrue(!state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Empty hand cannot break crate");
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
+        test.assertTrue(state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Axe breaks crate");
+        for (int i = 0; i < 8; i++) {
+            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 4).above(i / 4);
+            test.assertTrue(!world.getBlockState(part).is(Storage.BLOCK.get()), "No orphan part " + i);
+        }
+        test.assertTrue(savedLink.resolve(player.server) == null, "Breaking invalidates the link");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void mixedSourceCrafting(GameTestHelper test) {
+        var player = test.makeMockSurvivalPlayer();
+        Vault vault = vault(test);
+        var inventory = player.getInventory();
+        player.containerMenu = new TerminalMenu(9, inventory, vault);
+        inventory.setItem(0, new ItemStack(Items.STICK, 2));
+        vault.insert(new ItemStack(Items.IRON_INGOT), 3);
+        var recipe = new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe");
+        test.assertTrue(VaultCrafting.available(inventory, vault).stream().anyMatch(row -> recipe.equals(row.recipe())),
+            "Combined ingredients make the pickaxe craftable");
+        VaultCrafting.craft(inventory, vault, recipe);
+        test.assertTrue(vault.used() == 0 && inventory.contains(new ItemStack(Items.IRON_PICKAXE))
+            && !inventory.contains(new ItemStack(Items.STICK)), "Craft consumes the correct sources and returns output");
+        test.succeed();
+    }
+
+    private static Vault vault(GameTestHelper test) {
+        BlockPos pos = test.absolutePos(new BlockPos(3, 2, 3));
+        test.getLevel().setBlock(pos, Storage.BLOCK.get().defaultBlockState(), Block.UPDATE_ALL);
+        return (Vault) test.getLevel().getBlockEntity(pos);
+    }
+}
