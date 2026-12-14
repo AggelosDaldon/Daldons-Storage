@@ -374,8 +374,26 @@ public final class TerminalClient {
                 && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem()
                 && menu.slots.subList(TerminalMenu.INVENTORY_END, TerminalMenu.INVENTORY_END + Packing.INPUT)
                     .stream().anyMatch(Slot::hasItem);
+            boolean showClear = clearPin.visible;
+            if (locked) pin.visible = submitPin.visible = clearPin.visible = false;
             super.render(graphics, mouseX, mouseY, delta);
             controls(graphics);
+            if (locked) {
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, 500);
+                graphics.fill(0, 0, width, height, 0xa0000000);
+                int x = leftPos + 42, y = topPos + 51;
+                graphics.fill(x, y, x + 118, y + 69, 0xffc7a576);
+                graphics.fill(x + 1, y + 1, x + 117, y + 68, 0xff65472f);
+                graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 59, y + 6, PANEL_TEXT);
+                pin.visible = submitPin.visible = true;
+                clearPin.visible = showClear;
+                pin.render(graphics, mouseX, mouseY, delta);
+                submitPin.render(graphics, mouseX, mouseY, delta);
+                if (showClear) clearPin.render(graphics, mouseX, mouseY, delta);
+                graphics.pose().popPose();
+                return;
+            }
             renderTooltip(graphics, mouseX, mouseY);
             RecipeEntry recipe = locked ? null : recipeAt(mouseX, mouseY);
             if (recipe != null && menu.getCarried().isEmpty()) {
@@ -487,11 +505,6 @@ public final class TerminalClient {
                 graphics.fill(x + 12, y + 164, x + 166, y + 171, 0xff372719);
                 int progress = menu.clientCapacity == 0 ? 0 : (int)(152L * menu.clientUsed / menu.clientCapacity);
                 graphics.fill(x + 13, y + 165, x + 13 + progress, y + 170, 0xffd2a46d);
-            }
-            if (menu.clientLocked || pinOpen) {
-                graphics.fill(x + 42, y + 51, x + 160, y + 120, 0xff393939);
-                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xff65472f);
-                graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, PANEL_TEXT);
             }
             if (stockPage() && mode != 0 && !menu.clientLocked) {
                 for (int pos = 0; pos < 6; pos++) {
@@ -622,6 +635,7 @@ public final class TerminalClient {
         }
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
+            if (menu.clientLocked || pinOpen) return true;
             if (craftingPage && !menu.clientLocked && !pinOpen && inside(x, y, leftPos + 12, topPos + 38, 172, 90)) {
                 recipeScroll = Math.max(0, Math.min(maxRecipeScroll(), recipeScroll - (int)Math.signum(amount)));
                 return true;
