@@ -123,6 +123,12 @@ public final class StorageGameTests {
         BlockPos anchor = target.relative(front.getClockWise());
         Vault vault = (Vault) world.getBlockEntity(anchor);
         test.assertTrue(vault != null && vault.lock.isOwner(player) && state.getValue(ContainerBlock.WOOD) == 1, "Anchor, ownership and wood");
+        for (int i = 0; i < 18; i++) {
+            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 3)
+                .above(i / 3 % 2).relative(front.getOpposite(), i / 6);
+            test.assertTrue(world.getBlockState(part).getValue(ContainerBlock.PART) == 8 + i,
+                "New crate occupies every cell of its 3×3×2 volume");
+        }
         var savedLink = TerminalBlock.Link.read(TerminalBlock.Link.of(vault).save());
         test.assertTrue(savedLink != null && savedLink.resolve(player.server) == vault, "Serialized link resolves original vault");
         var explosion = world.explode(null, target.getX() + 0.5, target.getY() + 1, target.getZ() + 0.5, 4, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
@@ -130,8 +136,9 @@ public final class StorageGameTests {
         test.assertTrue(!state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Empty hand cannot break crate");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
         test.assertTrue(state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Axe breaks crate");
-        for (int i = 0; i < 8; i++) {
-            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 4).above(i / 4);
+        for (int i = 0; i < 18; i++) {
+            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 3)
+                .above(i / 3 % 2).relative(front.getOpposite(), i / 6);
             test.assertTrue(!world.getBlockState(part).is(Storage.BLOCK.get()), "No orphan part " + i);
         }
         test.assertTrue(savedLink.resolve(player.server) == null, "Breaking invalidates the link");
@@ -139,8 +146,32 @@ public final class StorageGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void mixedSourceCrafting(GameTestHelper test) {
+    public static void legacyCrateRemainsUsable(GameTestHelper test) {
+        var world = test.getLevel();
+        BlockPos origin = test.absolutePos(new BlockPos(6, 2, 4));
+        for (int i = 0; i < 8; i++) {
+            BlockPos pos = origin.west(i % 4).above(i / 4);
+            world.setBlock(pos, Storage.BLOCK.get().defaultBlockState().setValue(ContainerBlock.PART, i), Block.UPDATE_ALL);
+        }
+        var vault = (Vault) world.getBlockEntity(origin);
+        test.assertTrue(vault != null && vault.insert(new ItemStack(Items.APPLE), 100) == 100
+            && vault.entries().size() == 1, "The original anchor still loads and aggregates over-stack stock");
         var player = test.makeMockSurvivalPlayer();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
+        BlockPos part = origin.west(1).above();
+        var state = world.getBlockState(part);
+        test.assertTrue(state.onDestroyedByPlayer(world, part, player, true, state.getFluidState()), "Legacy monitor can disassemble the crate");
+        for (int i = 0; i < 8; i++) {
+            test.assertTrue(world.getBlockState(origin.west(i % 4).above(i / 4)).isAir(), "No legacy orphan blocks");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void mixedSourceCrafting(GameTestHelper test) {
+        var world = test.getLevel();
+        var player = new net.minecraft.server.level.ServerPlayer(world.getServer(), world,
+            new com.mojang.authlib.GameProfile(UUID.randomUUID(), "craft-test"));
         Vault vault = vault(test);
         var inventory = player.getInventory();
         player.containerMenu = new TerminalMenu(9, inventory, vault);
@@ -149,9 +180,15 @@ public final class StorageGameTests {
         var recipe = new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe");
         test.assertTrue(VaultCrafting.available(inventory, vault).stream().anyMatch(row -> recipe.equals(row.recipe())),
             "Combined ingredients make the pickaxe craftable");
-        VaultCrafting.craft(inventory, vault, recipe);
-        test.assertTrue(vault.used() == 0 && inventory.contains(new ItemStack(Items.IRON_PICKAXE))
-            && !inventory.contains(new ItemStack(Items.STICK)), "Craft consumes the correct sources and returns output");
+        var menu = (TerminalMenu) player.containerMenu;
+        VaultCrafting.fill(inventory, vault, recipe, menu.grid);
+        test.assertTrue(vault.used() == 0 && !inventory.contains(new ItemStack(Items.STICK)),
+            "Filling debits the crate and player inventory");
+        test.assertTrue(menu.slots.get(36 + Packing.OUTPUT + 1).getItem().is(Items.IRON_PICKAXE),
+            "The crafting result slot assembles the selected recipe");
+        test.assertTrue(menu.grid.removeItem(4, 1).is(Items.STICK), "The center stick was removed");
+        test.assertTrue(menu.slots.get(36 + Packing.OUTPUT + 1).getItem().isEmpty(),
+            "Removing an ingredient removes the result");
         test.succeed();
     }
 

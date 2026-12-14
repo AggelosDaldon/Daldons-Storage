@@ -31,7 +31,7 @@ final class VaultCrafting {
         }
     }
 
-    private record Plan(TransientCraftingContainer grid, Source[] sources, ItemStack result) {}
+    private record Plan(Source[] sources, ItemStack result) {}
 
     static List<TerminalNetwork.Row> available(Inventory inventory, Vault vault) {
         Level level = inventory.player.level();
@@ -44,26 +44,23 @@ final class VaultCrafting {
         return rows;
     }
 
-    static void craft(Inventory inventory, Vault vault, ResourceLocation id) {
+    static void fill(Inventory inventory, Vault vault, ResourceLocation id,
+                     net.minecraft.world.inventory.CraftingContainer target) {
+        if (!target.isEmpty()) return;
         Level level = inventory.player.level();
         Recipe<?> found = level.getRecipeManager().byKey(id).orElse(null);
         if (!(found instanceof CraftingRecipe recipe)) return;
         Plan plan = plan(inventory, recipe, sources(inventory, vault));
         if (plan == null) return;
-        var remaining = recipe.getRemainingItems(plan.grid());
-        for (Source source : plan.sources()) {
+        for (int i = 0; i < plan.sources().length; i++) {
+            Source source = plan.sources()[i];
             if (source == null) continue;
+            ItemStack stack = source.item().copyWithCount(1);
             if (source.slot() >= 0) inventory.removeItem(source.slot(), 1);
             else vault.extract(source.item(), 1);
+            target.setItem(i, stack);
         }
         inventory.setChanged();
-        for (ItemStack item : remaining) {
-            if (!item.isEmpty()) inventory.placeItemBackInInventory(item.copy());
-        }
-        ItemStack result = plan.result().copy();
-        result.onCraftedBy(level, inventory.player, result.getCount());
-        inventory.player.awardRecipes(List.of(recipe));
-        inventory.placeItemBackInInventory(result);
     }
 
     private static Ingredients sources(Inventory inventory, Vault vault) {
@@ -118,7 +115,7 @@ final class VaultCrafting {
         if (depth == order.size()) {
             if (!recipe.matches(grid, level)) return null;
             ItemStack output = recipe.assemble(grid, level.registryAccess());
-            return output.isEmpty() || !output.isItemEnabled(level.enabledFeatures()) ? null : new Plan(grid, selected, output);
+            return output.isEmpty() || !output.isItemEnabled(level.enabledFeatures()) ? null : new Plan(selected, output);
         }
         int index = order.get(depth);
         int position = positions.get(index);

@@ -1,15 +1,17 @@
 # Daldon's Storage
 
-A 4×2×1 bulk storage crate for Minecraft 1.20.1 and Forge 47.4.28. Install the same mod build on the server and each client.
+A 3×3×2 bulk storage crate for Minecraft 1.20.1 and Forge 47.4.28. Install the same mod build on the server and each client.
+
+Previously placed 4×2×1 crates keep their footprint. Picking one up and placing it again uses the new dimensions.
 
 ## In-game
 
-1. Craft a crate with a barrel and eight matching planks. The clicked cell is the lower cell beneath its monitor. Leave the eight cells around the placement clear.
+1. Craft a crate with a barrel and eight matching planks. The clicked cell is the lower cell beneath its monitor. Leave the eighteen cells around the placement clear.
 2. Right-click the green monitor to browse stock. Search by name or item ID, or use `@modid`. Switch between all items, Creative categories, and mod tabs using the grid icon.
 3. Shift-click inventory stacks to deposit. Pick up a displayed stack with left-click, half with right-click, or send a stack directly to the player inventory with Shift-click.
 4. Insert a Storage Upgrade into the small slot beside the monitor. Each one adds 27 normal slot equivalents to the base 270. The displayed count combines matching items, including their NBT and Forge capability data.
 5. For packing, move the exact stacks you want into the 15 staging slots. Place a Shulker Box or a supported item inventory in **In**, then use **Pack Items** and collect the box from **Out**. Unpacked items remain staged. Closing returns the staged items and boxes to your inventory or drops them safely if it is full.
-6. The crafting-table button shows craftable grid recipes using the player's inventory and crate together. Select a result and press **Craft**. Hover to inspect ingredient alternatives. Special recipes without declared ingredients are excluded.
+6. The crafting-table button shows craftable grid recipes using the player's inventory and crate together. Click a recipe to fill an empty 3×3 grid, or place ingredients manually. Take the result from the output slot. Hover to inspect ingredient alternatives. Special recipes without declared ingredients are excluded.
 7. For remote access, an owner right-clicks their crate with a Signal Connector and then right-clicks a terminal they placed. The connector keeps the signal in item data. The terminal works across dimensions and has no distance cap. Taking down or replacing the crate invalidates old signals.
 8. The lock icon lets the owner set an optional four-digit PIN. A remote terminal can have its own PIN, and a crate PIN also applies through remote terminals. If the PINs differ, guests enter both. The owner can remove the lock from the same panel.
 9. Right-click with dye to paint. Sneak-right-click with a water bucket to remove paint. Mine a crate using an axe. The dropped crate keeps its paint, contents, and upgrades. A player other than the owner cannot mine a locked crate. TNT does not break it.

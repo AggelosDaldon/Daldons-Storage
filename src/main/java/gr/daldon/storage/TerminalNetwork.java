@@ -12,9 +12,9 @@ import net.minecraftforge.network.*;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 final class TerminalNetwork {
-    static final int DEPOSIT = 0, TAKE = 1, TAKE_HALF = 2, TAKE_INVENTORY = 3, CRAFT_MODE = 4, CRAFT = 5, LEAVE_CRAFT = 6, PACK = 7, PIN = 8, CLEAR_PIN = 9;
+    static final int DEPOSIT = 0, TAKE = 1, TAKE_HALF = 2, TAKE_INVENTORY = 3, CRAFT_MODE = 4, CRAFT = 5, LEAVE_CRAFT = 6, PACK = 7, PIN = 8, CLEAR_PIN = 9, CLEAR_GRID = 10;
     static final int RESET = 0, STOCK = 1, RECIPES_RESET = 2, RECIPES = 3, LOCK = 4;
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(Storage.id("terminal"),
         () -> VERSION, VERSION::equals, VERSION::equals);
 

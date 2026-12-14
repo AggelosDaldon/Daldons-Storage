@@ -19,11 +19,16 @@ import org.jetbrains.annotations.Nullable;
 
 final class ContainerBlock extends Block implements EntityBlock {
     static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
-    static final IntegerProperty PART = IntegerProperty.create("part", 0, 7);
+    static final IntegerProperty PART = IntegerProperty.create("part", 0, 25);
     static final IntegerProperty WOOD = IntegerProperty.create("wood", 0, CrateKit.WOODS.size() - 1);
     static final IntegerProperty PAINT = IntegerProperty.create("paint", 0, 16);
-    static final int MONITOR = 5;
-    static final int UPGRADE_PORT = 4;
+    static final int FIRST_PART = 8;
+    static final int END_PART = 26;
+    private static final int MONITOR = 12;
+    private static final int UPGRADE_PORT = 11;
+
+    private static int firstPart(int part) { return part < FIRST_PART ? 0 : FIRST_PART; }
+    private static int endPart(int part) { return part < FIRST_PART ? FIRST_PART : END_PART; }
 
     ContainerBlock() {
         super(BlockBehaviour.Properties.copy(Blocks.BARREL).strength(3, 1200).pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
@@ -35,7 +40,10 @@ final class ContainerBlock extends Block implements EntityBlock {
     }
 
     private static BlockPos partPos(BlockPos anchor, Direction facing, int part) {
-        return anchor.relative(facing.getCounterClockWise(), part % 4).above(part / 4);
+        if (part < FIRST_PART) return anchor.relative(facing.getCounterClockWise(), part % 4).above(part / 4);
+        int cell = part - FIRST_PART;
+        return anchor.relative(facing.getCounterClockWise(), cell % 3)
+            .above(cell / 3 % 2).relative(facing.getOpposite(), cell / 6);
     }
 
     static InteractionResult place(UseOnContext context, int wood) {
@@ -50,7 +58,7 @@ final class ContainerBlock extends Block implements EntityBlock {
         int paint = itemTag == null ? 0 : Math.max(0, Math.min(16, itemTag.getInt("Paint")));
         BlockState base = Storage.BLOCK.get().defaultBlockState().setValue(FACING, facing)
             .setValue(WOOD, wood).setValue(PAINT, paint);
-        for (int i = 0; i < 8; i++) {
+        for (int i = FIRST_PART; i < END_PART; i++) {
             BlockPos pos = partPos(anchor, facing, i);
             if (!level.hasChunkAt(pos) || level.isOutsideBuildHeight(pos) || !level.getWorldBorder().isWithinBounds(pos)
                 || !player.mayUseItemAt(pos, context.getClickedFace(), context.getItemInHand())
@@ -61,7 +69,7 @@ final class ContainerBlock extends Block implements EntityBlock {
             }
         }
         if (!level.isClientSide) {
-            for (int i = 0; i < 8; i++) {
+            for (int i = FIRST_PART; i < END_PART; i++) {
                 level.setBlock(partPos(anchor, facing, i), base.setValue(PART, i), Block.UPDATE_ALL);
             }
             if (level.getBlockEntity(anchor) instanceof Vault vault) {
@@ -82,18 +90,20 @@ final class ContainerBlock extends Block implements EntityBlock {
 
     private static BlockPos anchor(BlockPos pos, BlockState state) {
         int part = state.getValue(PART);
-        return pos.relative(state.getValue(FACING).getClockWise(), part % 4).below(part / 4);
+        Direction facing = state.getValue(FACING);
+        BlockPos offset = partPos(BlockPos.ZERO, facing, part);
+        return pos.subtract(offset);
     }
 
     @Nullable @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return state.getValue(PART) == 0 ? new Vault(pos, state) : null;
+        return state.getValue(PART) == firstPart(state.getValue(PART)) ? new Vault(pos, state) : null;
     }
 
     @Override public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                             InteractionHand hand, BlockHitResult hit) {
         ItemStack held = player.getItemInHand(hand);
-        boolean monitor = state.getValue(PART) == MONITOR && hit.getDirection() == state.getValue(FACING);
-        boolean upgrade = state.getValue(PART) == UPGRADE_PORT && hit.getDirection() == state.getValue(FACING)
+        boolean monitor = (state.getValue(PART) == MONITOR || state.getValue(PART) == 5) && hit.getDirection() == state.getValue(FACING);
+        boolean upgrade = (state.getValue(PART) == UPGRADE_PORT || state.getValue(PART) == 4) && hit.getDirection() == state.getValue(FACING)
             && held.is(Storage.UPGRADE.get());
         boolean connector = held.is(Storage.CONNECTOR.get());
         boolean painting = held.getItem() instanceof DyeItem || held.is(Items.WATER_BUCKET) && player.isShiftKeyDown();
@@ -131,13 +141,13 @@ final class ContainerBlock extends Block implements EntityBlock {
 
     private static boolean repaint(Level level, BlockState state, BlockPos anchor, int paint) {
         Direction facing = state.getValue(FACING);
-        for (int i = 0; i < 8; i++) {
+        for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
             BlockPos pos = partPos(anchor, facing, i);
             if (!level.hasChunkAt(pos)) return false;
             BlockState current = level.getBlockState(pos);
             if (!current.is(Storage.BLOCK.get()) || current.getValue(PART) != i || current.getValue(FACING) != facing) return false;
         }
-        for (int i = 0; i < 8; i++) {
+        for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
             BlockPos pos = partPos(anchor, facing, i);
             level.setBlock(pos, level.getBlockState(pos).setValue(PAINT, paint), Block.UPDATE_CLIENTS);
         }
@@ -148,7 +158,7 @@ final class ContainerBlock extends Block implements EntityBlock {
     private boolean mayBreak(BlockState state, Level level, BlockPos pos, Player player) {
         if (!player.getMainHandItem().canPerformAction(net.minecraftforge.common.ToolActions.AXE_DIG)) return false;
         BlockPos anchor = anchor(pos, state);
-        for (int i = 0; i < 8; i++) {
+        for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
             if (!level.hasChunkAt(partPos(anchor, state.getValue(FACING), i))) return false;
         }
         return !(player instanceof ServerPlayer serverPlayer) || !(level.getBlockEntity(anchor) instanceof Vault vault)
@@ -177,7 +187,7 @@ final class ContainerBlock extends Block implements EntityBlock {
                 if (vault.hasContentsOrUpgrades() || vault.lock.isSet()) packed.addTagElement("StoredVault", vault.saveWithoutMetadata());
                 if (state.getValue(PAINT) != 0) packed.getOrCreateTag().putInt("Paint", state.getValue(PAINT));
                 if (level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) popResource(level, pos, packed);
-                for (int i = 0; i < 8; i++) {
+                for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
                     BlockPos other = partPos(anchor, facing, i);
                     if (other.equals(pos) || !level.hasChunkAt(other)) continue;
                     BlockState neighbor = level.getBlockState(other);

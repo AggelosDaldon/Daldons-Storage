@@ -6,6 +6,8 @@ import net.minecraft.world.entity.player.*;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.network.PacketDistributor;
 import static gr.daldon.storage.TerminalNetwork.*;
@@ -25,6 +27,9 @@ final class TerminalMenu extends AbstractContainerMenu {
     boolean clientPinSet;
     private long sentRevision = Long.MIN_VALUE;
     private boolean crafting;
+    private static final int CRAFT_OUTPUT = 36 + Packing.OUTPUT + 1;
+    final CraftingContainer grid = new TransientCraftingContainer(this, 3, 3);
+    private final ResultContainer craftResult = new ResultContainer();
     private boolean craftScanScheduled;
     private List<ItemStack> inventorySnapshot = List.of();
     private List<Vault.Entry> stock = List.of();
@@ -59,6 +64,51 @@ final class TerminalMenu extends AbstractContainerMenu {
         addSlot(new Slot(packing, Packing.OUTPUT, 248, 155) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
+
+        addSlot(new ResultSlot(inventory.player, grid, craftResult, 0, 150, 94) {
+            @Override public boolean isActive() { return gridActive(); }
+            @Override public boolean mayPickup(Player player) { return gridActive(); }
+        });
+        for (int i = 0; i < 9; i++) {
+            addSlot(new Slot(grid, i, 57 + 18 * (i % 3), 74 + 18 * (i / 3)) {
+                @Override public boolean isActive() { return gridActive(); }
+                @Override public boolean mayPickup(Player player) { return gridActive(); }
+                @Override public boolean mayPlace(ItemStack stack) { return gridActive(); }
+            });
+        }
+    }
+
+    private boolean gridActive() {
+        return crafting && !clientLocked;
+    }
+
+    void setClientCrafting(boolean enabled) {
+        crafting = enabled;
+    }
+
+    @Override public void slotsChanged(Container container) {
+        if (container != grid || !(inventory.player instanceof ServerPlayer player)) return;
+        var level = player.level();
+        ItemStack output = ItemStack.EMPTY;
+        var match = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level);
+        if (match.isPresent() && craftResult.setRecipeUsed(level, player, match.get())) {
+            ItemStack item = match.get().assemble(grid, level.registryAccess());
+            if (item.isItemEnabled(level.enabledFeatures())) output = item;
+        }
+        craftResult.setItem(0, output);
+    }
+
+    private boolean resultFits(ItemStack result) {
+        int left = result.getCount();
+        for (int i = 0; i < 36; i++) {
+            ItemStack existing = slots.get(i).getItem();
+            if (existing.isEmpty()) left -= result.getMaxStackSize();
+            else if (ItemStack.isSameItemSameTags(existing, result) && existing.areCapsCompatible(result)) {
+                left -= result.getMaxStackSize() - existing.getCount();
+            }
+            if (left <= 0) return true;
+        }
+        return false;
     }
 
     @Override public boolean stillValid(Player player) {
@@ -108,7 +158,14 @@ final class TerminalMenu extends AbstractContainerMenu {
 
     @Override public void removed(Player player) {
         super.removed(player);
-        if (!player.level().isClientSide) clearContainer(player, packing);
+        if (!player.level().isClientSide) {
+            clearContainer(player, packing);
+            clearContainer(player, grid);
+        }
+    }
+
+    @Override public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
+        return slot.container != craftResult && super.canTakeItemForPickAll(stack, slot);
     }
 
     @Override public ItemStack quickMoveStack(Player player, int index) {
@@ -117,9 +174,10 @@ final class TerminalMenu extends AbstractContainerMenu {
         Slot slot = slots.get(index);
         if (index >= 36) {
             ItemStack entry = slot.getItem();
-            if (entry.isEmpty()) return ItemStack.EMPTY;
+            if (entry.isEmpty() || !slot.isActive() || (index == CRAFT_OUTPUT && !resultFits(entry))) return ItemStack.EMPTY;
             ItemStack before = entry.copy();
             if (!moveItemStackTo(entry, 0, 36, false)) return ItemStack.EMPTY;
+            if (index == CRAFT_OUTPUT) slot.onQuickCraft(entry, before);
             if (entry.isEmpty()) slot.set(ItemStack.EMPTY);
             else slot.setChanged();
             slot.onTake(player, entry);
@@ -156,11 +214,22 @@ final class TerminalMenu extends AbstractContainerMenu {
             boolean requested = action.kind() == CRAFT_MODE;
             if (crafting == requested) return;
             crafting = requested;
+            if (!crafting) {
+                clearContainer(player, grid);
+                craftResult.clearContent();
+            }
             craftScanScheduled = false;
             inventorySnapshot = List.of();
+        } else if (action.kind() == CLEAR_GRID && crafting) {
+            clearContainer(player, grid);
+            craftResult.clearContent();
         } else if (action.kind() == CRAFT && crafting && action.recipe() != null) {
-            VaultCrafting.craft(inventory, vault, action.recipe());
-            inventorySnapshot = List.of();
+            if (grid.isEmpty()) {
+                VaultCrafting.fill(inventory, vault, action.recipe(), grid);
+                inventorySnapshot = List.of();
+            } else {
+                player.displayClientMessage(Component.translatable("message.daldon_storage.clear_grid"), true);
+            }
         } else if (action.kind() == DEPOSIT) {
             ItemStack carried = getCarried();
             carried.shrink(vault.insert(carried, carried.getCount()));

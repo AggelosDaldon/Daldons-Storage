@@ -102,7 +102,7 @@ def surface(width, height, wood, seed):
     image = plank_surface(width, height, wood, seed)
     draw = ImageDraw.Draw(image)
     frame(draw, (0, 0, width - 1, height - 1), wood)
-    bands = (3, 33, 60) if width == 64 else (3, 11)
+    bands = (3, 33, 60) if width == 64 else (3, 44) if width == 48 else (3, 11)
     for x in bands:
         metal(draw, (x, 0, x + 2, height - 1))
         draw.point((x + 1, height - 4), fill="#aaa78a")
@@ -131,6 +131,31 @@ def crate(wood_index, paint, wood):
         model_faces = {face: {"texture": "#crate", "uv": tile_uv(*coordinates[index]),
                               "cullface": face} for index, face in enumerate(FACES)}
         write(ASSETS / f"models/block/{name}_{part}.json", {"textures": {"crate": texture, "particle": texture},
+              "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": model_faces}]})
+
+
+    wide = name + "_deep"
+    texture = f"{MOD}:block/{wide}"
+    atlas = Image.new("RGB", (128, 128))
+    old_front = front(wood)
+    # Keep the monitor and upgrade port, then join them to a narrower door.
+    face = Image.new("RGB", (48, 32))
+    face.paste(old_front.crop((0, 0, 35, 32)), (0, 0))
+    face.paste(old_front.crop((35, 0, 64, 32)).resize((13, 32), Image.Resampling.NEAREST), (35, 0))
+    atlas.paste(face, (0, 0))
+    atlas.paste(surface(48, 32, wood, 400), (48, 0))
+    atlas.paste(surface(48, 48, wood, 290), (0, 32))
+    atlas.paste(surface(48, 48, wood, 391), (48, 32))
+    atlas.paste(surface(48, 32, wood, 240), (0, 80))
+    atlas.paste(surface(48, 32, wood, 354), (48, 80))
+    png(ASSETS / f"textures/block/{wide}.png", atlas)
+    for cell in range(18):
+        col, row, depth = cell % 3, 1 - cell // 3 % 2, cell // 6
+        coordinates = [(col, row), (5 - col, row), (2 - depth, 5 + row), (3 + depth, 5 + row),
+                       (col, 2 + depth), (3 + col, 4 - depth)]
+        model_faces = {face_name: {"texture": "#crate", "uv": tile_uv(*coordinates[index]),
+                                   "cullface": face_name} for index, face_name in enumerate(FACES)}
+        write(ASSETS / f"models/block/{wide}_{cell + 8}.json", {"textures": {"crate": texture, "particle": texture},
               "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": model_faces}]})
 
 
@@ -179,7 +204,8 @@ def main():
     english = {"itemGroup.daldon_storage": "Daldon's Storage", "menu.daldon_storage.crate": "Storage Crate",
                "block.daldon_storage.terminal": "Storage Terminal", "item.daldon_storage.connector": "Signal Connector",
                "item.daldon_storage.storage_upgrade": "Storage Upgrade",
-               "message.daldon_storage.clearance": "Clear a 4 × 2 × 1 space for the crate.",
+               "message.daldon_storage.clearance": "Clear a 3 × 3 × 2 space for the crate.",
+               "message.daldon_storage.clear_grid": "Clear the crafting grid before filling another recipe.",
                "message.daldon_storage.owner": "Only the owner can do that.",
                "message.daldon_storage.upgraded": "Storage upgraded to %s slots.",
                "message.daldon_storage.signal_taken": "Signal captured.",
@@ -194,10 +220,11 @@ def main():
         for paint in range(17):
             color = base if paint == 0 else tuple(int(a * .20 + b * .80) for a, b in zip(base, rgb(DYES[paint - 1])))
             crate(wood_index, paint, color)
-            for part in range(8):
+            for part in range(26):
+                suffix = "_deep" if part >= 8 else ""
                 for facing, rotation in DIRECTIONS.items():
                     variants[f"facing={facing},paint={paint},part={part},wood={wood_index}"] = {
-                        "model": f"{MOD}:block/crate_{wood_index}_{paint}_{part}", **({"y": rotation} if rotation else {})}
+                        "model": f"{MOD}:block/crate_{wood_index}_{paint}{suffix}_{part}", **({"y": rotation} if rotation else {})}
             variant = name if paint == 0 else f"{name}_paint_{paint}"
             png(ASSETS / f"textures/item/{variant}.png", icon(color, "crate"))
             if paint > 0:
