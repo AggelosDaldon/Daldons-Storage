@@ -317,9 +317,6 @@ public final class TerminalClient {
             } else {
                 graphics.drawString(font, "Storage capacity", 12, 138, PANEL_TEXT, false);
                 graphics.drawString(font, capacity + " slots used", 12, 151, PANEL_TEXT, false);
-                graphics.drawString(font, "Left click: take stack", 12, 177, PANEL_TEXT, false);
-                graphics.drawString(font, "Right click: take half", 12, 189, PANEL_TEXT, false);
-                graphics.drawString(font, "Shift-click: transfer", 12, 201, PANEL_TEXT, false);
             }
 
         }
