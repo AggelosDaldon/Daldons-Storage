@@ -7,6 +7,10 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -23,8 +27,6 @@ public final class TerminalClient {
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             MenuScreens.register(Storage.MENU.get(), Screen::new);
-            MenuScreens.register(Storage.WORKBENCH.get(),
-                net.minecraft.client.gui.screens.inventory.CraftingScreen::new);
             Storage.KITS.forEach(kit -> net.minecraft.client.renderer.item.ItemProperties.register(kit.get(),
                 Storage.id("paint"), (stack, level, entity, seed) -> stack.hasTag() ? stack.getTag().getInt("Paint") : 0));
         });
@@ -34,13 +36,12 @@ public final class TerminalClient {
         var player = Minecraft.getInstance().player;
         if (player == null || player.containerMenu.containerId != update.menu()) return;
         if (player.containerMenu instanceof TerminalMenu menu) menu.receive(update);
-        else if (player.containerMenu instanceof VaultWorkbenchMenu workbench) workbench.receive(update);
     }
 
     private record Category(String name, ItemStack icon, Set<Item> items, String namespace) {}
     private record Indexed(int index, Row row) {}
 
-    private static final class Screen extends AbstractContainerScreen<TerminalMenu> {
+    private static final class Screen extends AbstractContainerScreen<TerminalMenu> implements RecipeUpdateListener {
         private static final String[] MODES = {"All items", "Creative tabs", "By mod"};
         private final List<Indexed> visible = new ArrayList<>();
         private List<Category> categories = List.of();
@@ -49,16 +50,22 @@ public final class TerminalClient {
         private int tabPage;
         private int scroll;
         private int lastChanges = -1;
+        private static final int PANEL_TEXT = 0xffe6e1d3;
+        private final RecipeBookComponent recipeBook = new RecipeBookComponent();
+        private boolean packingMode;
+        private int bookX;
+        private int bookY;
         private boolean pinOpen;
         private EditBox search;
         private EditBox pin;
         private Button submitPin;
         private Button clearPin;
         private Button packButton;
+        private Button clearGridButton;
 
         Screen(TerminalMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title);
-            imageWidth = 278;
+            imageWidth = 298;
             imageHeight = 218;
             inventoryLabelX = 21;
             inventoryLabelY = 128;
@@ -68,6 +75,13 @@ public final class TerminalClient {
             String query = search == null ? "" : search.getValue();
             super.init();
             topPos = Math.max(22, topPos);
+            boolean dock = width >= imageWidth + 182 && !packingMode
+                && minecraft.player.getRecipeBook().isOpen(menu.getRecipeBookType());
+            if (dock) leftPos = (width - imageWidth - 182) / 2 + 182;
+            bookX = leftPos + (dock ? -151 : 26);
+            bookY = topPos + 34;
+            // Keep the native book open after recipe placement and position it beside our slots.
+            recipeBook.init(147 + 2 * (bookX + 86), 166 + 2 * bookY, minecraft, false, menu);
             search = new EditBox(font, leftPos + 21, topPos + 17, 127, 15, Component.literal("Search"));
             search.setMaxLength(80);
             search.setHint(Component.literal("Search…"));
@@ -83,9 +97,13 @@ public final class TerminalClient {
                 refresh();
             }).bounds(leftPos + 150, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Change view"))).build());
-            addRenderableWidget(Button.builder(Component.empty(), button -> send(CRAFT_MODE, 0))
-                .bounds(leftPos + 168, topPos + 16, 16, 17)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Open crafting table"))).build());
+            addRenderableWidget(Button.builder(Component.empty(), button -> {
+                if (!packingMode && !menu.clientLocked) {
+                    recipeBook.toggleVisibility();
+                    rebuildWidgets();
+                }
+            }).bounds(leftPos + 168, topPos + 16, 16, 17)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Recipe Book"))).build());
             addRenderableWidget(Button.builder(Component.empty(), button -> {
                 if (!menu.clientOwner && !menu.clientLocked) return;
                 pinOpen = !pinOpen;
@@ -93,8 +111,14 @@ public final class TerminalClient {
                 if (pinOpen) setFocused(pin);
             }).bounds(leftPos + 186, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage lock"))).build());
+            addRenderableWidget(Button.builder(Component.literal("Crafting"), button -> switchPanel(false))
+                .bounds(leftPos + 207, topPos + 16, 43, 17).build());
+            addRenderableWidget(Button.builder(Component.literal("Packing"), button -> switchPanel(true))
+                .bounds(leftPos + 250, topPos + 16, 42, 17).build());
             packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
-                .bounds(leftPos + 206, topPos + 174, 64, 18).build());
+                .bounds(leftPos + 218, topPos + 174, 71, 18).build());
+            clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear grid"), button -> send(CLEAR_GRID, 0))
+                .bounds(leftPos + 212, topPos + 130, 77, 18).build());
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
             pin.setFilter(value -> value.matches("[0-9]{0,4}"));
@@ -107,6 +131,32 @@ public final class TerminalClient {
                 .bounds(leftPos + 72, topPos + 102, 58, 15).build());
             rebuildCategories();
             refresh();
+        }
+
+        private void switchPanel(boolean packing) {
+            if (menu.clientLocked || packingMode == packing) return;
+            if (packing && recipeBook.isVisible()) recipeBook.toggleVisibility();
+            packingMode = packing;
+            menu.setPackingMode(packing);
+            send(PACKING_MODE, packing ? 1 : 0);
+            rebuildWidgets();
+        }
+
+        private boolean showBook() {
+            return recipeBook.isVisible() && !packingMode && !menu.clientLocked && !pinOpen;
+        }
+
+        private boolean overBook(double x, double y) {
+            return showBook() && inside(x, y, bookX - 30, bookY, 177, 166);
+        }
+
+        @Override public RecipeBookComponent getRecipeBookComponent() { return recipeBook; }
+
+        @Override public void recipesUpdated() { recipeBook.recipesUpdated(); }
+
+        @Override protected void slotClicked(Slot slot, int slotId, int button, ClickType click) {
+            super.slotClicked(slot, slotId, button, click);
+            recipeBook.slotClicked(slot);
         }
 
         private void sendPin(boolean clear) {
@@ -123,6 +173,7 @@ public final class TerminalClient {
 
         @Override protected void containerTick() {
             super.containerTick();
+            recipeBook.tick();
             if (lastChanges == menu.clientChanges) return;
             lastChanges = menu.clientChanges;
             if (mode == 2) rebuildCategories();
@@ -189,13 +240,25 @@ public final class TerminalClient {
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
-            packButton.active = !locked && menu.slots.get(36 + Packing.INPUT).hasItem()
-                && !menu.slots.get(36 + Packing.OUTPUT).hasItem()
-                && menu.slots.subList(36, 36 + Packing.INPUT).stream().anyMatch(net.minecraft.world.inventory.Slot::hasItem);
+            packButton.visible = packingMode && !locked;
+            clearGridButton.visible = !packingMode && !locked;
+            clearGridButton.active = menu.hasCraftIngredients();
+            packButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
+                && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem()
+                && menu.slots.subList(TerminalMenu.INVENTORY_END, TerminalMenu.INVENTORY_END + Packing.INPUT)
+                    .stream().anyMatch(Slot::hasItem);
             super.render(graphics, mouseX, mouseY, delta);
             controls(graphics);
-            renderTooltip(graphics, mouseX, mouseY);
-            Indexed entry = locked ? null : entry(mouseX, mouseY);
+            if (showBook()) {
+                recipeBook.renderGhostRecipe(graphics, leftPos, topPos, true, delta);
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, 200);
+                recipeBook.render(graphics, mouseX, mouseY, delta);
+                recipeBook.renderTooltip(graphics, leftPos, topPos, mouseX, mouseY);
+                graphics.pose().popPose();
+            }
+            if (!overBook(mouseX, mouseY)) renderTooltip(graphics, mouseX, mouseY);
+            Indexed entry = locked || overBook(mouseX, mouseY) ? null : entry(mouseX, mouseY);
             if (entry != null && menu.getCarried().isEmpty()) {
                 var tooltip = new ArrayList<>(getTooltipFromItem(minecraft, entry.row().item()));
                 tooltip.add(Component.literal(String.format(Locale.ROOT, "%,d stored", entry.row().count())));
@@ -211,24 +274,31 @@ public final class TerminalClient {
         }
 
         @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-            graphics.drawString(font, MODES[mode], 21, 6, 0xff352619, false);
+            graphics.drawString(font, MODES[mode], 21, 6, PANEL_TEXT, false);
             String capacity = menu.clientUsed + " / " + menu.clientCapacity;
-            graphics.drawString(font, capacity, 184 - font.width(capacity), 6, 0xff352619, false);
-            graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xff352619, false);
-            graphics.drawString(font, "Packing", 209, 36, 0xff352619, false);
-            graphics.drawString(font, "In   →  Out", 210, 146, 0xff352619, false);
+            graphics.drawString(font, capacity, 184 - font.width(capacity), 6, PANEL_TEXT, false);
+            graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
+            if (packingMode) {
+                graphics.drawString(font, "In   →  Out", 223, 143, PANEL_TEXT, false);
+            } else {
+                graphics.drawString(font, "Crafting grid", 212, 44, PANEL_TEXT, false);
+                graphics.drawString(font, "→", 264, 83, 0xffdcb77a, false);
+            }
 
         }
 
         @Override protected void renderBg(GuiGraphics graphics, float delta, int mouseX, int mouseY) {
             int x = leftPos;
             int y = topPos;
-            graphics.fill(x, y, x + imageWidth, y + imageHeight, 0xff171717);
-            graphics.fill(x + 1, y + 1, x + imageWidth - 2, y + imageHeight - 2, 0xffad8659);
-            graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xff795534);
-            graphics.fillGradient(x + 5, y + 5, x + imageWidth - 5, y + imageHeight - 5, 0xffeadac0, 0xffc9ae8c);
-            graphics.fill(x + 6, y + 124, x + 199, y + 125, 0xffae8f6c);
-            graphics.fill(x + 201, y + 33, x + 202, y + 210, 0xffae8f6c);
+            graphics.fill(x, y + 3, x + imageWidth, y + imageHeight - 3, 0xff121b20);
+            graphics.fill(x + 3, y, x + imageWidth - 3, y + imageHeight, 0xff121b20);
+            graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xff526d70);
+            graphics.fillGradient(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, 0xff344749, 0xff253238);
+            graphics.fill(x + 9, y + 12, x + 12, y + 205, 0xffae8956);
+            graphics.fill(x + 205, y + 37, x + 206, y + 207, 0xff708e8b);
+            graphics.fill(x + 210, y + 38, x + 292, y + 206, 0xff26363b);
+            graphics.fill(x + 207 + (packingMode ? 43 : 0), y + 33,
+                x + 249 + (packingMode ? 43 : 0), y + 35, 0xffdcb77a);
             for (int i = 0; i < 45; i++) {
                 int px = x + 20 + i % 9 * 18;
                 int py = y + 36 + i / 9 * 18;
@@ -244,13 +314,13 @@ public final class TerminalClient {
             for (var entry : menu.slots) {
                 if (entry.isActive()) slot(graphics, x + entry.x - 1, y + entry.y - 1);
             }
-            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff664d38);
+            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff18262d);
             int thumb = maxScroll() == 0 ? 0 : 75 * scroll / maxScroll();
-            graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffd5ab73);
+            graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffb7a176);
             if (menu.clientLocked || pinOpen) {
                 graphics.fill(x + 42, y + 51, x + 160, y + 120, 0xff393939);
-                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xffeadac0);
-                graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, 0xff404040);
+                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xff31484c);
+                graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, PANEL_TEXT);
             }
             if (mode != 0 && !menu.clientLocked) {
                 for (int pos = 0; pos < 6; pos++) {
@@ -259,13 +329,13 @@ public final class TerminalClient {
                     int tx = x + 7 + pos * 27;
                     boolean active = tab == selected;
                     boolean hovered = inside(mouseX, mouseY, tx, y - 22, 25, 22);
-                    graphics.fill(tx, y - 19, tx + 25, y + 1, 0xff3d2c20);
-                    graphics.fill(tx + 2, y - 22, tx + 23, y - 19, 0xff3d2c20);
+                    graphics.fill(tx, y - 19, tx + 25, y + 1, 0xff152329);
+                    graphics.fill(tx + 2, y - 22, tx + 23, y - 19, 0xff152329);
                     graphics.fillGradient(tx + 2, y - 20, tx + 23, y + 1,
-                        active ? 0xffe9c88c : hovered ? 0xffb6956d : 0xff987653,
-                        active ? 0xffb6854d : 0xff725337);
-                    graphics.fill(tx + 4, y - 18, tx + 21, y - 2, 0xff6a4e36);
-                    if (active) graphics.fill(tx + 2, y - 1, tx + 23, y + 2, 0xfff0cc7f);
+                        active ? 0xffb4875a : hovered ? 0xff5d7e7b : 0xff45615e,
+                        active ? 0xff735339 : 0xff2a3e42);
+                    graphics.fill(tx + 4, y - 18, tx + 21, y - 2, 0xff273b40);
+                    if (active) graphics.fill(tx + 2, y - 1, tx + 23, y + 2, 0xffe7be81);
                     graphics.renderItem(tab == 0 ? new ItemStack(Items.CHEST) : categories.get(tab - 1).icon(), tx + 4, y - 18);
                 }
                 if (tabPage > 0) graphics.drawString(font, "<", x + 174, y - 15, 0xffffffff);
@@ -288,7 +358,7 @@ public final class TerminalClient {
             pose.pushPose();
             pose.translate(x + 170, y + 19, 225);
             pose.scale(0.75F, 0.75F, 1);
-            graphics.renderItem(new ItemStack(Items.CRAFTING_TABLE), 0, 0);
+            graphics.renderItem(new ItemStack(Items.KNOWLEDGE_BOOK), 0, 0);
             pose.popPose();
             int lock = (menu.clientLocked || menu.clientPinSet) ? 0xffe0b35d : 0xffc7c7c7;
             graphics.fill(x + 192, y + 19, x + 197, y + 21, lock);
@@ -316,9 +386,9 @@ public final class TerminalClient {
         }
 
         private static void slot(GuiGraphics graphics, int x, int y) {
-            graphics.fill(x, y, x + 18, y + 18, 0xffffffff);
-            graphics.fill(x, y, x + 17, y + 17, 0xff594330);
-            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff95795d);
+            graphics.fill(x, y, x + 18, y + 18, 0xff839c98);
+            graphics.fill(x, y, x + 17, y + 17, 0xff17282e);
+            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff536f72);
         }
 
         private static boolean inside(double x, double y, int left, int top, int width, int height) {
@@ -347,6 +417,11 @@ public final class TerminalClient {
                 }
                 return true;
             }
+            if (showBook() && recipeBook.mouseClicked(x, y, button)) {
+                if (search.isFocused()) setFocused(null);
+                return true;
+            }
+            if (overBook(x, y)) return true;
             if (mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
                 if (x < leftPos + 185) tabPage = Math.max(0, tabPage - 1);
                 else tabPage = Math.min(categories.size() / 6, tabPage + 1);
@@ -373,6 +448,7 @@ public final class TerminalClient {
         }
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
+            if (overBook(x, y)) return true;
             if (!menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(amount)));
                 return true;
@@ -391,7 +467,14 @@ public final class TerminalClient {
                 setFocused(null);
                 return true;
             }
+            if (showBook() && recipeBook.keyPressed(key, scan, modifiers)) return true;
             return super.keyPressed(key, scan, modifiers);
         }
+
+        @Override public boolean charTyped(char character, int modifiers) {
+            if (super.charTyped(character, modifiers)) return true;
+            return showBook() && recipeBook.charTyped(character, modifiers);
+        }
+
     }
 }

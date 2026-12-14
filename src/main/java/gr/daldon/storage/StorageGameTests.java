@@ -188,8 +188,10 @@ public final class StorageGameTests {
         var inventory = player.getInventory();
         player.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
             new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player);
-        var workbench = new VaultWorkbenchMenu(9, inventory, vault, () -> true, false);
+        var workbench = new TerminalMenu(9, inventory, vault);
         player.containerMenu = workbench;
+        var center = vault.getBlockPos().getCenter();
+        player.moveTo(center.x + 2, center.y, center.z, 0, 0);
         inventory.setItem(0, new ItemStack(Items.STICK, 2));
         vault.insert(new ItemStack(Items.IRON_INGOT), 3);
         var recipe = world.getRecipeManager().byKey(new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe"))
@@ -201,6 +203,13 @@ public final class StorageGameTests {
             "The vanilla result slot assembles the selected recipe");
         test.assertTrue(workbench.getSlot(5).remove(1).is(Items.STICK), "The center stick was removed");
         test.assertTrue(workbench.getSlot(0).getItem().isEmpty(), "Removing an ingredient removes the result");
+        inventory.setItem(0, new ItemStack(Items.STICK, 5));
+        vault.insert(new ItemStack(Items.IRON_INGOT), 6);
+        workbench.handlePlacement(true, recipe, player);
+        test.assertTrue(workbench.getSlot(1).getItem().getCount() == 3 && workbench.getSlot(5).getItem().getCount() == 3,
+            "The recipe book fills the maximum using staged, player and crate ingredients");
+        test.assertTrue(workbench.getSlot(0).getItem().is(Items.IRON_PICKAXE) && vault.used() == 0,
+            "Batch placement preserves the crafting output and debits the crate");
         test.succeed();
     }
 
