@@ -35,11 +35,11 @@ final class CratePart extends BlockEntity {
     @Override public void reviveCaps() { super.reviveCaps(); automation = LazyOptional.of(PartHandler::new); }
 
     private final class PartHandler implements IItemHandler {
-        @Override public int getSlots() { var t = target(); return t == null ? 0 : t.getSlots(); }
-        @Override public ItemStack getStackInSlot(int slot) { var t = target(); return t == null ? ItemStack.EMPTY : t.getStackInSlot(slot); }
+        @Override public int getSlots() { return 1; }
+        @Override public ItemStack getStackInSlot(int slot) { return ItemStack.EMPTY; }
         @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) { var t = target(); return t == null ? stack : t.insertItem(slot, stack, simulate); }
-        @Override public ItemStack extractItem(int slot, int count, boolean simulate) { var t = target(); return t == null ? ItemStack.EMPTY : t.extractItem(slot, count, simulate); }
-        @Override public int getSlotLimit(int slot) { var t = target(); return t == null ? 0 : t.getSlotLimit(slot); }
+        @Override public ItemStack extractItem(int slot, int count, boolean simulate) { return ItemStack.EMPTY; }
+        @Override public int getSlotLimit(int slot) { return slot == 0 ? 64 : 0; }
         @Override public boolean isItemValid(int slot, ItemStack stack) { var t = target(); return t != null && t.isItemValid(slot, stack); }
     }
 }

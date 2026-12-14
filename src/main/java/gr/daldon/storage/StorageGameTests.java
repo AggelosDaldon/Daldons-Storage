@@ -24,8 +24,14 @@ public final class StorageGameTests {
         test.assertTrue(vault.entries().size() == 1 && vault.used() == 16, "One visible row, sixteen slots");
         test.assertTrue(vault.upgrade() && vault.capacity() == 297, "One upgrade adds 27 slots");
         var handler = vault.getCapability(ForgeCapabilities.ITEM_HANDLER).orElseThrow(AssertionError::new);
-        test.assertTrue(handler.extractItem(0, 64, true).getCount() == 64 && vault.used() == 16, "Simulation preserves stock");
-        test.assertTrue(handler.extractItem(0, 64, false).getCount() == 64 && vault.used() == 15, "Forge extraction works");
+        test.assertTrue(handler.getSlots() == 1 && handler.getStackInSlot(0).isEmpty(), "Automation sees only one input port");
+        test.assertTrue(handler.extractItem(0, 64, true).isEmpty() && handler.extractItem(0, 64, false).isEmpty()
+            && vault.used() == 16, "Automation cannot extract even without PIN");
+        test.assertTrue(handler.insertItem(0, stone.copyWithCount(64), true).isEmpty() && vault.used() == 16,
+            "Simulated insertion preserves stock");
+        test.assertTrue(handler.insertItem(0, stone.copyWithCount(64), false).isEmpty() && vault.used() == 17,
+            "Insertion reaches shared inventory");
+        test.assertTrue(vault.extract(stone, 128) == 128 && vault.used() == 15, "Manual extraction remains available");
         ItemStack different = new ItemStack(Items.COBBLESTONE);
         different.setHoverName(net.minecraft.network.chat.Component.literal("Marked"));
         test.assertTrue(vault.insert(different, 1) == 1 && vault.entries().size() == 2, "NBT variants stay distinct");
@@ -36,8 +42,10 @@ public final class StorageGameTests {
         copy.lock.set(7);
         test.assertTrue(copy.lock.matches(7) && !copy.lock.matches(70), "PIN with leading zeroes");
         var protectedHandler = copy.getCapability(ForgeCapabilities.ITEM_HANDLER).orElseThrow(AssertionError::new);
-        test.assertTrue(protectedHandler.getSlots() == 0 && protectedHandler.extractItem(0, 64, false).isEmpty(),
-            "Automation cannot bypass a locked vault");
+        test.assertTrue(protectedHandler.getSlots() == 1 && protectedHandler.extractItem(0, 64, false).isEmpty(),
+            "PIN does not expose stored items");
+        test.assertTrue(protectedHandler.insertItem(0, new ItemStack(Items.APPLE, 8), false).isEmpty()
+            && copy.used() == 17, "PIN does not prevent deposits");
         test.succeed();
     }
 
@@ -157,12 +165,13 @@ public final class StorageGameTests {
         BlockPos rear = anchor.relative(front.getOpposite(), 2).relative(front.getCounterClockWise(), 1).above();
         var rearState = world.getBlockState(rear);
         var handler = world.getBlockEntity(rear).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER).orElseThrow(IllegalStateException::new);
-        int slot = vault.used();
-        test.assertTrue(handler.insertItem(slot, new ItemStack(Items.STICK, 2), true).isEmpty()
-            && vault.used() == slot, "Simulated insertion through non-anchor changes nothing");
-        test.assertTrue(handler.insertItem(slot, new ItemStack(Items.STICK, 2), false).isEmpty()
-            && vault.used() == slot + 1, "Non-anchor accepts automation into shared storage");
-        test.assertTrue(handler.extractItem(slot, 2, false).getCount() == 2, "Automation extracts from shared storage");
+        int used = vault.used();
+        test.assertTrue(handler.insertItem(0, new ItemStack(Items.STICK, 2), true).isEmpty()
+            && vault.used() == used, "Simulated insertion through non-anchor changes nothing");
+        test.assertTrue(handler.insertItem(0, new ItemStack(Items.STICK, 2), false).isEmpty()
+            && vault.used() == used + 1, "Non-anchor accepts automation into shared storage");
+        test.assertTrue(handler.extractItem(0, 2, false).isEmpty(), "Automation cannot extract from non-anchor");
+        test.assertTrue(vault.extract(new ItemStack(Items.STICK), 2) == 2, "Manual retrieval works");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
         test.assertTrue(rearState.getDestroySpeed(world, rear) == Blocks.OBSIDIAN.defaultBlockState().getDestroySpeed(world, rear),
             "Crate hardness matches obsidian");
@@ -180,6 +189,73 @@ public final class StorageGameTests {
             test.assertTrue(!world.getBlockState(part).is(Storage.BLOCK.get()), "No orphan part " + i);
         }
         test.assertTrue(savedLink.resolve(player.server) == null, "Breaking invalidates the link");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 120)
+    public static void insertOnlyAutomationAllFaces(GameTestHelper test) {
+        var world = test.getLevel();
+        BlockPos anchor = test.absolutePos(new BlockPos(4, 2, 4));
+        for (int i = 0; i < 12; i++) {
+            BlockPos part = anchor.west(i % 2).above(i / 2 % 2).south(i / 4);
+            world.setBlock(part, Storage.BLOCK.get().defaultBlockState()
+                .setValue(ContainerBlock.PART, 26 + i), Block.UPDATE_ALL);
+        }
+        Vault vault = (Vault) world.getBlockEntity(anchor);
+        vault.lock.claim(UUID.randomUUID());
+        vault.lock.set(1234);
+        for (int i = 0; i < 12; i++) {
+            BlockPos part = anchor.west(i % 2).above(i / 2 % 2).south(i / 4);
+            for (Direction side : Direction.values()) {
+                var port = world.getBlockEntity(part).getCapability(ForgeCapabilities.ITEM_HANDLER, side)
+                    .orElseThrow(AssertionError::new);
+                ItemStack input = new ItemStack(Items.COBBLESTONE);
+                test.assertTrue(port.getSlots() == 1 && port.isItemValid(0, input)
+                    && port.insertItem(0, input, true).isEmpty() && input.getCount() == 1, "Pipe simulation accepts from any face");
+                test.assertTrue(port.insertItem(0, input, false).isEmpty() && input.getCount() == 1,
+                    "Pipe insertion accepts from any face");
+                test.assertTrue(port.getStackInSlot(0).isEmpty() && port.extractItem(0, 64, false).isEmpty(),
+                    "No automated extraction from any face");
+            }
+        }
+        test.assertTrue(vault.entries().stream().mapToLong(Vault.Entry::count).sum() == 72, "All 72 sided transfers reach one vault exactly once");
+        // Real vanilla hopper block entities: feed a non-anchor from above and from the side.
+        BlockPos top = anchor.west().above(2);
+        BlockPos side = anchor.east().south(2);
+        BlockPos below = anchor.below();
+        world.setBlock(top, Blocks.HOPPER.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.HopperBlock.FACING, Direction.DOWN), Block.UPDATE_ALL);
+        world.setBlock(side, Blocks.HOPPER.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.HopperBlock.FACING, Direction.WEST), Block.UPDATE_ALL);
+        world.setBlock(below, Blocks.HOPPER.defaultBlockState(), Block.UPDATE_ALL);
+        var topHopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) world.getBlockEntity(top);
+        var sideHopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) world.getBlockEntity(side);
+        var bottomHopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) world.getBlockEntity(below);
+        topHopper.setItem(0, new ItemStack(Items.APPLE, 3));
+        sideHopper.setItem(0, new ItemStack(Items.BREAD, 3));
+        test.runAfterDelay(60, () -> {
+            test.assertTrue(topHopper.isEmpty() && sideHopper.isEmpty(), "Actual hoppers feed top and side");
+            test.assertTrue(bottomHopper.isEmpty(), "Hopper below cannot extract");
+            test.assertTrue(vault.entries().stream().mapToLong(Vault.Entry::count).sum() == 78,
+                "All hopper items arrive exactly once");
+            test.succeed();
+        });
+    }
+
+    @GameTest(template = "empty")
+    public static void insertPortPreservesRemainder(GameTestHelper test) {
+        Vault vault = vault(test);
+        ItemStack stone = new ItemStack(Items.COBBLESTONE);
+        vault.insert(stone, 270 * 64 - 2);
+        var port = vault.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElseThrow(AssertionError::new);
+        ItemStack input = stone.copyWithCount(10);
+        test.assertTrue(port.insertItem(0, input, true).getCount() == 8
+            && vault.insertionAmount(stone, 64) == 2, "Simulation does not fill the vault");
+        test.assertTrue(port.insertItem(0, input, false).getCount() == 8 && input.getCount() == 10,
+            "Only available space is consumed");
+        test.assertTrue(port.insertItem(0, input, false).getCount() == 10,
+            "Full vault returns all items to the source");
+        test.assertTrue(vault.used() == vault.capacity(), "Capacity is respected");
         test.succeed();
     }
 
