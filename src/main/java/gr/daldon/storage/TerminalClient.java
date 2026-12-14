@@ -82,6 +82,8 @@ public final class TerminalClient {
         private Button clearPin;
         private Button packButton;
         private Button unpackButton;
+        private Button previousPackPage;
+        private Button nextPackPage;
         private boolean stockPage() { return !craftingPage; }
         private int stockColumns() { return packingMode ? 9 : 18; }
         private int stockWidth() { return stockColumns() * 18; }
@@ -135,6 +137,8 @@ public final class TerminalClient {
             addRenderableWidget(new WoodButton(leftPos + 298, topPos + 16, 44, 17, "Pack", button -> switchPanel(2)));
             packButton = addRenderableWidget(new WoodButton(leftPos + 12, topPos + 201, 77, 17, "Pack Items", button -> send(PACK, 0)));
             unpackButton = addRenderableWidget(new WoodButton(leftPos + 93, topPos + 201, 76, 17, "Unpack", button -> send(UNPACK, 0)));
+            previousPackPage = addRenderableWidget(new WoodButton(leftPos + 307, topPos + 48, 34, 16, "<", button -> menu.setPackingPage(menu.packingPage() - 1)));
+            nextPackPage = addRenderableWidget(new WoodButton(leftPos + 307, topPos + 84, 34, 16, ">", button -> menu.setPackingPage(menu.packingPage() + 1)));
             clearGridButton = addRenderableWidget(new WoodButton(leftPos + 212, topPos + 112, 77, 16, "Clear grid", button -> send(CLEAR_GRID, 0)));
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
@@ -261,7 +265,11 @@ public final class TerminalClient {
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
+            menu.setPackingPage(menu.packingPage());
             packButton.visible = unpackButton.visible = packingMode && !locked;
+            previousPackPage.visible = nextPackPage.visible = packingMode && !locked && menu.packingPageCount() > 1;
+            previousPackPage.active = menu.packingPage() > 0;
+            nextPackPage.active = menu.packingPage() + 1 < menu.packingPageCount();
             unpackButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
                 && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem();
             clearGridButton.visible = craftingPage && !locked;
@@ -302,11 +310,16 @@ public final class TerminalClient {
             graphics.drawString(font, capacity, 342 - font.width(capacity), 6, PANEL_TEXT, false);
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
             if (packingMode) {
-                graphics.drawString(font, "Pack selection", 207, 37, PANEL_TEXT, false);
+                graphics.drawString(font, "Pack: " + menu.packingCapacity() + " slots", 207, 37, PANEL_TEXT, false);
+                if (menu.packingPageCount() > 1)
+                    graphics.drawCenteredString(font, (menu.packingPage() + 1) + "/" + menu.packingPageCount(), 324, 68, PANEL_TEXT);
+                if (menu.packingBoxSlots() > Packing.INPUT)
+                    graphics.drawString(font, "Large box: pack again to fill", 12, 139, PANEL_TEXT, false);
                 graphics.drawString(font, "In", 230, 109, PANEL_TEXT, false);
                 graphics.drawString(font, "→", 263, 109, 0xffdcb77a, false);
                 graphics.drawString(font, "Out", 303, 109, PANEL_TEXT, false);
-                graphics.drawString(font, "Stored items", 12, 136, PANEL_TEXT, false);
+                if (menu.packingBoxSlots() <= Packing.INPUT)
+                    graphics.drawString(font, "Stored items", 12, 136, PANEL_TEXT, false);
                 graphics.drawString(font, "Shift-click to stage items", 12, 151, PANEL_TEXT, false);
                 graphics.drawString(font, "Place a box in the input.", 12, 163, PANEL_TEXT, false);
                 graphics.drawString(font, "Unpack transfers contents", 12, 175, PANEL_TEXT, false);
@@ -490,6 +503,10 @@ public final class TerminalClient {
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
             if (overBook(x, y)) return true;
+            if (packingMode && !menu.clientLocked && !pinOpen && inside(x, y, leftPos + 205, topPos + 46, 138, 56)) {
+                menu.setPackingPage(menu.packingPage() - (int)Math.signum(amount));
+                return true;
+            }
             if (stockPage() && !menu.clientLocked && inside(x, y, leftPos + 12, topPos + 38, stockWidth() + 11, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(amount)));
                 return true;

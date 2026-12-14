@@ -17,7 +17,21 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 final class Packing {
     private static final String CARDBOARD_NAMESPACE = "daldons_cardboard_boxes";
-    static final int INPUT = 15, OUTPUT = 16;
+    static final int PAGE_SIZE = 15;
+    // Keep network slot IDs stable on client and server; expose only the needed pages.
+    static final int INPUT = 540, OUTPUT = INPUT + 1;
+    static final int DEFAULT_SLOTS = 27;
+
+    static int boxSlots(ItemStack stack) {
+        if (stack.isEmpty()) return DEFAULT_SLOTS;
+        if (isShulker(stack) || isCardboard(stack)) return 27;
+        var handler = stack.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+        return handler == null ? 0 : Math.max(0, handler.getSlots());
+    }
+
+    static int stagingSlots(int boxSlots) {
+        return Math.max(0, Math.min(INPUT, boxSlots));
+    }
     record Result(ItemStack box, List<Integer> moved) {}
 
     static boolean acceptsBox(ItemStack stack) {
@@ -63,23 +77,7 @@ final class Packing {
         } else {
             var handler = box.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
             if (handler == null) return null;
-            for (int i = 0; i < INPUT; i++) {
-                ItemStack original = packing.getItem(i);
-                if (original.isEmpty() || original.getItem() instanceof CrateKit || acceptsBox(original)) {
-                    moved.add(0);
-                    continue;
-                }
-                ItemStack remainder = original.copy();
-                // Fill compatible partial stacks before blank slots.
-                for (int pass = 0; pass < 2; pass++) {
-                    for (int j = 0; j < handler.getSlots() && !remainder.isEmpty(); j++) {
-                        if (handler.getStackInSlot(j).isEmpty() == (pass == 1)) {
-                            remainder = handler.insertItem(j, remainder, false);
-                        }
-                    }
-                }
-                moved.add(original.getCount() - remainder.getCount());
-            }
+            moved.addAll(packIntoHandler(packing, handler));
             ItemStack restored = ItemStack.of(box.save(new CompoundTag()));
             var restoredHandler = restored.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
             if (restoredHandler == null || restoredHandler.getSlots() != handler.getSlots()) return null;
@@ -88,6 +86,29 @@ final class Packing {
             }
         }
         return moved.stream().anyMatch(count -> count > 0) ? new Result(box, moved) : null;
+    }
+
+    static List<Integer> packIntoHandler(SimpleContainer packing, net.minecraftforge.items.IItemHandler handler) {
+        List<Integer> moved = new ArrayList<>(INPUT);
+        for (int i = 0; i < INPUT; i++) {
+            ItemStack original = packing.getItem(i);
+            if (original.isEmpty() || original.getItem() instanceof CrateKit || acceptsBox(original)) {
+                moved.add(0);
+                continue;
+            }
+            ItemStack remainder = original.copy();
+            // Fill compatible partial stacks before blank slots.
+            for (int pass = 0; pass < 2; pass++) {
+                for (int j = 0; j < handler.getSlots() && !remainder.isEmpty(); j++) {
+                    if (handler.getStackInSlot(j).isEmpty() == (pass == 1)) {
+                        remainder = handler.insertItem(j, remainder, false);
+                    }
+                }
+            }
+            moved.add(original.getCount() - remainder.getCount());
+        }
+
+        return moved;
     }
 
     // Only formats whose serialized inventory is understood are unpacked. Never strip unknown capability data.

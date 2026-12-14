@@ -26,7 +26,33 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
     private final Vault vault;
     private final TerminalBlock.Endpoint endpoint;
     private final long linkRevision;
-    private final SimpleContainer packing = new SimpleContainer(17);
+    private final SimpleContainer packing = new SimpleContainer(Packing.OUTPUT + 1);
+    private ItemStack lastPackingBox;
+    private int cachedBoxSlots = Packing.DEFAULT_SLOTS;
+    private int packingPage; // client presentation only; server uses actual slot IDs
+
+    int packingBoxSlots() {
+        ItemStack input = packing.getItem(Packing.INPUT);
+        if (input != lastPackingBox) {
+            lastPackingBox = input;
+            cachedBoxSlots = Packing.boxSlots(input);
+        }
+        return cachedBoxSlots;
+    }
+
+    int packingCapacity() { return Packing.stagingSlots(packingBoxSlots()); }
+
+    int packingPageCount() {
+        int count = packingCapacity();
+        // Keep staged items reachable if the box is removed or replaced with a smaller one.
+        for (int i = Packing.INPUT - 1; i >= count; i--) {
+            if (!packing.getItem(i).isEmpty()) { count = i + 1; break; }
+        }
+        return Math.max(1, (count + Packing.PAGE_SIZE - 1) / Packing.PAGE_SIZE);
+    }
+
+    int packingPage() { return packingPage; }
+    void setPackingPage(int page) { packingPage = Math.max(0, Math.min(page, packingPageCount() - 1)); }
     private long vaultAuthorization = Long.MIN_VALUE;
     private long endpointAuthorization = Long.MIN_VALUE;
     private static final Map<ServerPlayer, Long> NEXT_PIN_ATTEMPT = new WeakHashMap<>();
@@ -68,7 +94,17 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         }
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 180 + col * 18, 203));
         for (int i = 0; i < Packing.INPUT; i++) {
-            addSlot(new PackingSlot(i, 207 + (i % 5) * 18, 48 + (i / 5) * 18));
+            int stageIndex = i;
+            int local = i % Packing.PAGE_SIZE;
+            addSlot(new PackingSlot(i, 207 + (local % 5) * 18, 48 + (local / 5) * 18) {
+                @Override public boolean isActive() {
+                    return super.isActive() && (stageIndex < packingCapacity() || hasItem())
+                        && (vault != null || stageIndex / Packing.PAGE_SIZE == packingPage);
+                }
+                @Override public boolean mayPlace(ItemStack stack) {
+                    return super.mayPlace(stack) && stageIndex < packingCapacity();
+                }
+            });
         }
         addSlot(new PackingSlot(Packing.INPUT, 210, 105) {
             @Override public int getMaxStackSize() { return 1; }
@@ -89,6 +125,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
 
     void setPackingMode(boolean value) {
         packingMode = value;
+        if (value) setPackingPage(0);
     }
 
     boolean hasCraftIngredients() { return !grid.isEmpty(); }

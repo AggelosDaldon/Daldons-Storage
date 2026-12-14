@@ -81,6 +81,27 @@ public final class StorageGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void adaptivePackingLargeContainer(GameTestHelper test) {
+        test.assertTrue(Packing.stagingSlots(50) == 50 && Packing.stagingSlots(27) == 27, "Staging follows target size");
+        SimpleContainer slots = new SimpleContainer(Packing.OUTPUT + 1);
+        var handler = new net.minecraftforge.items.ItemStackHandler(50);
+        for (int i = 0; i < 50; i++) slots.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        var moved = Packing.packIntoHandler(slots, handler);
+        test.assertTrue(moved.stream().mapToInt(Integer::intValue).sum() == 3200,
+            "A 50-slot capability accepts all 50 stacks, not just the first 15");
+        for (int i = 0; i < 50; i++)
+            test.assertTrue(handler.getStackInSlot(i).getCount() == 64, "Every destination slot filled");
+        test.assertTrue(slots.getItem(49).getCount() == 64, "Planning does not consume staged items prematurely");
+        slots = new SimpleContainer(Packing.OUTPUT + 1);
+        slots.setItem(Packing.INPUT, new ItemStack(Items.SHULKER_BOX));
+        for (int i = 0; i < 27; i++) slots.setItem(i, new ItemStack(Items.STONE, 64));
+        var packed = Packing.plan(slots);
+        test.assertTrue(packed != null && packed.moved().stream().mapToInt(Integer::intValue).sum() == 1728,
+            "A shulker can fill all 27 slots in one operation");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void unpackKeepsRemainder(GameTestHelper test) {
         Vault vault = vault(test);
         vault.insert(new ItemStack(Items.COBBLESTONE), 269 * 64);

@@ -13,7 +13,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 final class TerminalNetwork {
     static final int DEPOSIT = 0, TAKE = 1, TAKE_HALF = 2, TAKE_INVENTORY = 3, PACKING_MODE = 4, PACK = 5, PIN = 6, CLEAR_PIN = 7, CLEAR_GRID = 8, UNPACK = 9, TAKE_PACK = 10;
     static final int RESET = 0, STOCK = 1, LOCK = 2, STOCK_COMPLETE = 3;
-    private static final String VERSION = "5";
+    private static final String VERSION = "6";
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(Storage.id("terminal"),
         () -> VERSION, VERSION::equals, VERSION::equals);
 
