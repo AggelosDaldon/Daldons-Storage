@@ -14,14 +14,17 @@ final class CratePart extends BlockEntity {
     private LazyOptional<IItemHandler> automation = LazyOptional.of(PartHandler::new);
     CratePart(BlockPos pos, BlockState state) { super(Storage.PART_ENTITY.get(), pos, state); }
 
-    private VaultItemHandler target() {
+    private IItemHandler target() {
         if (isRemoved() || level == null || level.isClientSide) return null;
         BlockState state = getBlockState();
         if (!state.is(Storage.BLOCK.get())) return null;
         BlockPos anchor = ContainerBlock.anchor(worldPosition, state);
         if (!level.hasChunkAt(anchor)) return null;
         if (!(level.getBlockEntity(anchor) instanceof Vault vault) || vault.isRemoved() || vault.disassembling) return null;
-        return new VaultItemHandler(vault);
+        BlockState origin = vault.getBlockState();
+        if (!origin.is(Storage.BLOCK.get()) || origin.getValue(ContainerBlock.FACING) != state.getValue(ContainerBlock.FACING)
+            || origin.getValue(ContainerBlock.PART) != ContainerBlock.firstPart(state.getValue(ContainerBlock.PART))) return null;
+        return vault.getCapability(ForgeCapabilities.ITEM_HANDLER).orElse(null);
     }
 
     @Override public <T> LazyOptional<T> getCapability(Capability<T> cap, Direction side) {

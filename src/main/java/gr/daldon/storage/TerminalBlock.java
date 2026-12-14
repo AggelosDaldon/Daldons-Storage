@@ -82,8 +82,13 @@ final class TerminalBlock extends BaseEntityBlock {
 
     @Override public net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
             net.minecraft.world.phys.shapes.CollisionContext context) {
-        return state.getValue(ContainerBlock.FACING).getAxis() == Direction.Axis.X
-            ? Block.box(7, 3, 4, 8, 12, 12) : Block.box(4, 3, 7, 12, 12, 8);
+        return switch (state.getValue(ContainerBlock.FACING)) {
+            case NORTH -> Block.box(4, 3, 7, 12, 12, 8);
+            case SOUTH -> Block.box(4, 3, 8, 12, 12, 9);
+            case EAST -> Block.box(8, 3, 4, 9, 12, 12);
+            case WEST -> Block.box(7, 3, 4, 8, 12, 12);
+            default -> Block.box(4, 3, 7, 12, 12, 8);
+        };
     }
 
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new Endpoint(pos, state); }

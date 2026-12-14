@@ -26,7 +26,7 @@ final class ContainerBlock extends Block implements EntityBlock {
     static final int COMPACT_PART = 26;
     static final int END_PART = 38;
 
-    private static int firstPart(int part) { return part < FIRST_PART ? 0 : part < COMPACT_PART ? FIRST_PART : COMPACT_PART; }
+    static int firstPart(int part) { return part < FIRST_PART ? 0 : part < COMPACT_PART ? FIRST_PART : COMPACT_PART; }
     private static int endPart(int part) { return part < FIRST_PART ? FIRST_PART : part < COMPACT_PART ? COMPACT_PART : END_PART; }
 
     ContainerBlock() {

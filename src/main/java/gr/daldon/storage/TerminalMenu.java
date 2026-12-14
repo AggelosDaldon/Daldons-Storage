@@ -68,13 +68,13 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         }
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 164 + col * 18, 197));
         for (int i = 0; i < Packing.INPUT; i++) {
-            addSlot(new PackingSlot(i, 225 + (i % 3) * 18, 49 + (i / 3) * 18));
+            addSlot(new PackingSlot(i, 34 + (i % 3) * 18, 49 + (i / 3) * 18));
         }
-        addSlot(new PackingSlot(Packing.INPUT, 226, 154) {
+        addSlot(new PackingSlot(Packing.INPUT, 35, 154) {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return super.mayPlace(stack) && Packing.acceptsBox(stack); }
         });
-        addSlot(new PackingSlot(Packing.OUTPUT, 261, 154) {
+        addSlot(new PackingSlot(Packing.OUTPUT, 70, 154) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
     }

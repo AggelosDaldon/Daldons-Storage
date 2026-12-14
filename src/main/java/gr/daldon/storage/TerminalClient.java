@@ -63,6 +63,7 @@ public final class TerminalClient {
         private Button submitPin;
         private Button clearPin;
         private Button packButton;
+        private Button modeButton;
         private Button clearGridButton;
 
         Screen(TerminalMenu menu, Inventory inventory, Component title) {
@@ -89,7 +90,7 @@ public final class TerminalClient {
             search.setValue(query);
             search.setResponder(value -> { scroll = 0; refresh(); });
             addRenderableWidget(search);
-            addRenderableWidget(Button.builder(Component.empty(), button -> {
+            modeButton = addRenderableWidget(Button.builder(Component.empty(), button -> {
                 mode = (mode + 1) % MODES.length;
                 Storage.VIEW_MODE.set(mode);
                 Storage.VIEW_MODE.save();
@@ -113,9 +114,9 @@ public final class TerminalClient {
             addRenderableWidget(Button.builder(Component.literal("Pack"), button -> switchPanel(2))
                 .bounds(leftPos + 288, topPos + 16, 36, 17).build());
             packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
-                .bounds(leftPos + 218, topPos + 174, 71, 18).build());
+                .bounds(leftPos + 27, topPos + 177, 82, 18).build());
             clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear grid"), button -> send(CLEAR_GRID, 0))
-                .bounds(leftPos + 212, topPos + 130, 77, 18).build());
+                .bounds(leftPos + 212, topPos + 112, 77, 16).build());
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
             pin.setFilter(value -> value.matches("[0-9]{0,4}"));
@@ -235,7 +236,7 @@ public final class TerminalClient {
         @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             renderBackground(graphics);
             boolean locked = menu.clientLocked || pinOpen;
-            search.visible = !locked && storagePage();
+            search.visible = modeButton.visible = !locked && storagePage();
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
@@ -273,12 +274,12 @@ public final class TerminalClient {
         }
 
         @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-            graphics.drawString(font, MODES[mode], 21, 6, PANEL_TEXT, false);
+            graphics.drawString(font, storagePage() ? MODES[mode] : craftingPage ? "Recipe workshop" : "Packing workshop", 21, 6, PANEL_TEXT, false);
             String capacity = menu.clientUsed + " / " + menu.clientCapacity;
             graphics.drawString(font, capacity, 184 - font.width(capacity), 6, PANEL_TEXT, false);
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
             if (packingMode) {
-                graphics.drawString(font, "In   →  Out", 223, 143, PANEL_TEXT, false);
+                graphics.drawString(font, "In   →  Out", 32, 143, PANEL_TEXT, false);
             } else if (craftingPage) {
                 graphics.drawString(font, "Crafting", 212, 44, PANEL_TEXT, false);
                 graphics.drawString(font, "→", 264, 83, 0xffdcb77a, false);
@@ -347,7 +348,7 @@ public final class TerminalClient {
             int x = leftPos;
             int y = topPos;
             int modeIcon = 0xffe6e3d5;
-            for (int col = 0; col < 3; col++) {
+            if (storagePage() && !menu.clientLocked && !pinOpen) for (int col = 0; col < 3; col++) {
                 for (int row = 0; row < 2; row++) {
                     int px = x + 153 + col * 4;
                     int py = y + 21 + row * 4;
