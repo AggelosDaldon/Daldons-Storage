@@ -11,10 +11,10 @@ Previously placed 4×2×1 crates keep their footprint. Picking one up and placin
 3. Shift-click inventory stacks to deposit. Pick up a displayed stack with left-click, half with right-click, or send a stack directly to the player inventory with Shift-click.
 4. Insert a Storage Upgrade into the small slot beside the monitor. Each one adds 27 normal slot equivalents to the base 270. The displayed count combines matching items, including their NBT and Forge capability data.
 5. For packing, move the exact stacks you want into the 15 staging slots. Place a Shulker Box or a supported item inventory in **In**, then use **Pack Items** and collect the box from **Out**. Unpacked items remain staged. Closing returns the staged items and boxes to your inventory or drops them safely if it is full.
-6. The crafting-table button shows craftable grid recipes using the player's inventory and crate together. Click a recipe to fill an empty 3×3 grid, or place ingredients manually. Take the result from the output slot. Hover to inspect ingredient alternatives. Special recipes without declared ingredients are excluded.
+6. The crafting-table button opens the original Minecraft crafting table screen, with its normal 3×3 grid, result slot and Recipe Book. Start with an empty grid to fill a recipe that uses both your inventory and the crate.
 7. For remote access, an owner right-clicks their crate with a Signal Connector and then right-clicks a terminal they placed. The connector keeps the signal in item data. The terminal works across dimensions and has no distance cap. Taking down or replacing the crate invalidates old signals.
 8. The lock icon lets the owner set an optional four-digit PIN. A remote terminal can have its own PIN, and a crate PIN also applies through remote terminals. If the PINs differ, guests enter both. The owner can remove the lock from the same panel.
-9. Right-click with dye to paint. Sneak-right-click with a water bucket to remove paint. Mine a crate using an axe. The dropped crate keeps its paint, contents, and upgrades. A player other than the owner cannot mine a locked crate. TNT does not break it.
+9. Right-click with dye to paint. Sneak-right-click with a water bucket to remove paint. Mine any part with an axe to dismantle the crate. It has obsidian hardness. The crate item retains its paint and the contents and upgrades drop as separate stacks. A player other than the owner cannot mine a locked crate. TNT does not break it.
 
 ## Mod interoperability
 

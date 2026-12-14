@@ -112,6 +112,7 @@ minecraft {
 def crateAssets = layout.buildDirectory.dir('generated/daldonAssets')
 def generateCrateAssets = tasks.register('generateCrateAssets', Exec) {
     inputs.file('tooling/generate_assets.py')
+    inputs.dir('tooling/crate_models')
     outputs.dir(crateAssets)
     workingDir projectDir
     commandLine(providers.gradleProperty('assetPython').getOrElse(

@@ -1,7 +1,6 @@
 package gr.daldon.storage;
 
 import java.util.*;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.Item;
@@ -31,27 +30,13 @@ final class VaultCrafting {
         }
     }
 
-    private record Plan(Source[] sources, ItemStack result) {}
+    private record Plan(Source[] sources) {}
 
-    static List<TerminalNetwork.Row> available(Inventory inventory, Vault vault) {
-        Level level = inventory.player.level();
-        Ingredients sources = sources(inventory, vault);
-        List<TerminalNetwork.Row> rows = new ArrayList<>();
-        for (CraftingRecipe recipe : level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
-            Plan plan = plan(inventory, recipe, sources);
-            if (plan != null) rows.add(new TerminalNetwork.Row(plan.result(), plan.result().getCount(), recipe.getId()));
-        }
-        return rows;
-    }
-
-    static void fill(Inventory inventory, Vault vault, ResourceLocation id,
-                     net.minecraft.world.inventory.CraftingContainer target) {
-        if (!target.isEmpty()) return;
-        Level level = inventory.player.level();
-        Recipe<?> found = level.getRecipeManager().byKey(id).orElse(null);
-        if (!(found instanceof CraftingRecipe recipe)) return;
+    static boolean fill(Inventory inventory, Vault vault, Recipe<?> selected,
+                        net.minecraft.world.inventory.CraftingContainer target) {
+        if (!target.isEmpty() || !(selected instanceof CraftingRecipe recipe)) return false;
         Plan plan = plan(inventory, recipe, sources(inventory, vault));
-        if (plan == null) return;
+        if (plan == null) return false;
         for (int i = 0; i < plan.sources().length; i++) {
             Source source = plan.sources()[i];
             if (source == null) continue;
@@ -61,6 +46,7 @@ final class VaultCrafting {
             target.setItem(i, stack);
         }
         inventory.setChanged();
+        return true;
     }
 
     private static Ingredients sources(Inventory inventory, Vault vault) {
@@ -101,8 +87,16 @@ final class VaultCrafting {
         order.sort(Comparator.comparingInt(i -> choices.get(i).size()));
         long[] remaining = sources.all().stream().mapToLong(Source::count).toArray();
         Source[] selected = new Source[9];
-        TerminalMenu menu = (TerminalMenu) inventory.player.containerMenu;
-        var grid = new TransientCraftingContainer(menu, 3, 3);
+        var previewMenu = new net.minecraft.world.inventory.AbstractContainerMenu(null, -1) {
+            @Override public ItemStack quickMoveStack(net.minecraft.world.entity.player.Player player, int slot) {
+                return ItemStack.EMPTY;
+            }
+
+            @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) {
+                return false;
+            }
+        };
+        var grid = new TransientCraftingContainer(previewMenu, 3, 3);
         return assign(inventory.player.level(), recipe, sources.all(), positions, choices, order,
             remaining, selected, grid, new int[] {30_000}, 0);
     }
@@ -115,7 +109,7 @@ final class VaultCrafting {
         if (depth == order.size()) {
             if (!recipe.matches(grid, level)) return null;
             ItemStack output = recipe.assemble(grid, level.registryAccess());
-            return output.isEmpty() || !output.isItemEnabled(level.enabledFeatures()) ? null : new Plan(selected, output);
+            return output.isEmpty() || !output.isItemEnabled(level.enabledFeatures()) ? null : new Plan(selected);
         }
         int index = order.get(depth);
         int position = positions.get(index);

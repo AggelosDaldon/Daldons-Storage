@@ -24,14 +24,12 @@ final class ContainerBlock extends Block implements EntityBlock {
     static final IntegerProperty PAINT = IntegerProperty.create("paint", 0, 16);
     static final int FIRST_PART = 8;
     static final int END_PART = 26;
-    private static final int MONITOR = 12;
-    private static final int UPGRADE_PORT = 11;
 
     private static int firstPart(int part) { return part < FIRST_PART ? 0 : FIRST_PART; }
     private static int endPart(int part) { return part < FIRST_PART ? FIRST_PART : END_PART; }
 
     ContainerBlock() {
-        super(BlockBehaviour.Properties.copy(Blocks.BARREL).strength(3, 1200).pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
+        super(BlockBehaviour.Properties.copy(Blocks.BARREL).strength(50, 1200).pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(PART, 0).setValue(WOOD, 0).setValue(PAINT, 0));
     }
 
@@ -102,8 +100,10 @@ final class ContainerBlock extends Block implements EntityBlock {
     @Override public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                             InteractionHand hand, BlockHitResult hit) {
         ItemStack held = player.getItemInHand(hand);
-        boolean monitor = (state.getValue(PART) == MONITOR || state.getValue(PART) == 5) && hit.getDirection() == state.getValue(FACING);
-        boolean upgrade = (state.getValue(PART) == UPGRADE_PORT || state.getValue(PART) == 4) && hit.getDirection() == state.getValue(FACING)
+        int part = state.getValue(PART);
+        boolean front = hit.getDirection() == state.getValue(FACING);
+        boolean monitor = front && (part == 5 || part >= FIRST_PART && part < FIRST_PART + 6);
+        boolean upgrade = front && (part == 4 || part >= FIRST_PART && part < FIRST_PART + 6)
             && held.is(Storage.UPGRADE.get());
         boolean connector = held.is(Storage.CONNECTOR.get());
         boolean painting = held.getItem() instanceof DyeItem || held.is(Items.WATER_BUCKET) && player.isShiftKeyDown();
@@ -184,9 +184,12 @@ final class ContainerBlock extends Block implements EntityBlock {
             if (level.hasChunkAt(anchor) && level.getBlockEntity(anchor) instanceof Vault vault && !vault.disassembling) {
                 vault.disassembling = true;
                 ItemStack packed = new ItemStack(Storage.KITS.get(state.getValue(WOOD)).get());
-                if (vault.hasContentsOrUpgrades() || vault.lock.isSet()) packed.addTagElement("StoredVault", vault.saveWithoutMetadata());
                 if (state.getValue(PAINT) != 0) packed.getOrCreateTag().putInt("Paint", state.getValue(PAINT));
-                if (level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) popResource(level, pos, packed);
+                if (level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
+                    popResource(level, pos, packed);
+                    for (Vault.Entry entry : vault.entries()) dropStacks(level, pos, entry.item(), entry.count());
+                    dropStacks(level, pos, new ItemStack(Storage.UPGRADE.get()), vault.upgradeCount());
+                }
                 for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
                     BlockPos other = partPos(anchor, facing, i);
                     if (other.equals(pos) || !level.hasChunkAt(other)) continue;
@@ -199,4 +202,19 @@ final class ContainerBlock extends Block implements EntityBlock {
         }
         super.onRemove(state, level, pos, replacement, moving);
     }
+
+    private static void dropStacks(Level level, BlockPos pos, ItemStack sample, long count) {
+        while (count > 0) {
+            int amount = (int) Math.min(count, sample.getMaxStackSize());
+            popResource(level, pos, sample.copyWithCount(amount));
+            count -= amount;
+        }
+    }
+
+    @Override public net.minecraft.world.phys.shapes.VoxelShape getOcclusionShape(BlockState state,
+                                                                                 BlockGetter level, BlockPos pos) {
+        if (state.getValue(PART) >= FIRST_PART) return net.minecraft.world.phys.shapes.Shapes.empty();
+        return super.getOcclusionShape(state, level, pos);
+    }
+
 }

@@ -4,6 +4,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -42,6 +43,8 @@ public final class Storage {
         () -> BlockEntityType.Builder.of(Vault::new, BLOCK.get()).build(null));
     static final RegistryObject<MenuType<TerminalMenu>> MENU = MENUS.register("terminal",
         () -> IForgeMenuType.create((id, inventory, data) -> new TerminalMenu(id, inventory, null)));
+    static final RegistryObject<MenuType<CraftingMenu>> WORKBENCH = MENUS.register("workbench",
+        () -> IForgeMenuType.create((id, inventory, data) -> new VaultWorkbenchMenu(id, inventory)));
     static final RegistryObject<CreativeModeTab> TAB = TABS.register("storage", () -> CreativeModeTab.builder()
         .title(Component.translatable("itemGroup.daldon_storage")).icon(() -> new ItemStack(KITS.get(0).get()))
         .displayItems((params, output) -> { KITS.forEach(kit -> output.accept(kit.get())); output.accept(UPGRADE.get()); output.accept(TERMINAL_ITEM.get()); output.accept(CONNECTOR.get()); }).build());

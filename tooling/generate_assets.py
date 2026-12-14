@@ -134,29 +134,91 @@ def crate(wood_index, paint, wood):
               "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": model_faces}]})
 
 
-    wide = name + "_deep"
-    texture = f"{MOD}:block/{wide}"
-    atlas = Image.new("RGB", (128, 128))
-    old_front = front(wood)
-    # Keep the monitor and upgrade port, then join them to a narrower door.
-    face = Image.new("RGB", (48, 32))
-    face.paste(old_front.crop((0, 0, 35, 32)), (0, 0))
-    face.paste(old_front.crop((35, 0, 64, 32)).resize((13, 32), Image.Resampling.NEAREST), (35, 0))
-    atlas.paste(face, (0, 0))
-    atlas.paste(surface(48, 32, wood, 400), (48, 0))
-    atlas.paste(surface(48, 48, wood, 290), (0, 32))
-    atlas.paste(surface(48, 48, wood, 391), (48, 32))
-    atlas.paste(surface(48, 32, wood, 240), (0, 80))
-    atlas.paste(surface(48, 32, wood, 354), (48, 80))
-    png(ASSETS / f"textures/block/{wide}.png", atlas)
+
+# Direction and sign of the original face's U/V axes in Java block models.
+FACE_AXES = {
+    "north": ((0, -1), (1, -1)), "south": ((0, 1), (1, -1)),
+    "west": ((2, 1), (1, -1)), "east": ((2, -1), (1, -1)),
+    "up": ((0, 1), (2, 1)), "down": ((0, 1), (2, -1)),
+}
+NORMALS = {"north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1),
+           "up": (1, 1), "down": (1, -1)}
+MODEL_SOURCE = Path(__file__).with_name("crate_models")
+
+
+def slice_face(element, face, low, high):
+    lo, hi = element["from"], element["to"]
+    normal, direction = NORMALS[face]
+    if (low[normal] != lo[normal] if direction < 0 else high[normal] != hi[normal]):
+        return None  # The plane where a model passes into its neighboring cell is internal.
+    intervals = []
+    for axis, sign in FACE_AXES[face]:
+        minimum = (low[axis] - lo[axis]) / (hi[axis] - lo[axis])
+        maximum = (high[axis] - lo[axis]) / (hi[axis] - lo[axis])
+        intervals.append((minimum, maximum) if sign > 0 else (1 - maximum, 1 - minimum))
+    (u0, u1), (v0, v1) = intervals
+    original = element["faces"][face]
+    rotation = original.get("rotation", 0) % 360
+    if rotation == 90:
+        u0, u1, v0, v1 = v0, v1, 1 - u1, 1 - u0
+    elif rotation == 180:
+        u0, u1, v0, v1 = 1 - u1, 1 - u0, 1 - v1, 1 - v0
+    elif rotation == 270:
+        u0, u1, v0, v1 = 1 - v1, 1 - v0, u0, u1
+    x, y, right, bottom = original["uv"]
+    uv = [round(x + (right - x) * u0, 6), round(y + (bottom - y) * v0, 6),
+          round(x + (right - x) * u1, 6), round(y + (bottom - y) * v1, 6)]
+    return {**original, "uv": uv}
+
+
+def crate_geometry():
+    model = json.loads((MODEL_SOURCE / "geometry.json").read_text())
     for cell in range(18):
-        col, row, depth = cell % 3, 1 - cell // 3 % 2, cell // 6
-        coordinates = [(col, row), (5 - col, row), (2 - depth, 5 + row), (3 + depth, 5 + row),
-                       (col, 2 + depth), (3 + col, 4 - depth)]
-        model_faces = {face_name: {"texture": "#crate", "uv": tile_uv(*coordinates[index]),
-                                   "cullface": face_name} for index, face_name in enumerate(FACES)}
-        write(ASSETS / f"models/block/{wide}_{cell + 8}.json", {"textures": {"crate": texture, "particle": texture},
-              "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": model_faces}]})
+        # The ZIP's origin is the center of the footprint. In-game part IDs run
+        # from front left to back right, as seen by a player facing the monitor.
+        start = (16 - 16 * (cell % 3), 16 * (cell // 3 % 2), 16 * (cell // 6) - 16)
+        elements = []
+        for element in model["elements"]:
+            low = [max(cell_min, limit) for cell_min, limit in zip(start, element["from"])]
+            high = [min(cell_min + 16, limit) for cell_min, limit in zip(start, element["to"])]
+            if any(begin >= end for begin, end in zip(low, high)):
+                continue
+            faces = {name: data for name in element["faces"]
+                     if (data := slice_face(element, name, low, high)) is not None}
+            if faces:
+                elements.append({"from": [p - origin for p, origin in zip(low, start)],
+                                 "to": [p - origin for p, origin in zip(high, start)],
+                                 "faces": faces})
+        write(ASSETS / f"models/block/crate_geometry_{cell + 8}.json",
+              {"ambientocclusion": model["ambientocclusion"], "elements": elements})
+
+    mask = Image.new("L", (128, 128), 255)
+    draw = ImageDraw.Draw(mask)
+    for element in model["elements"]:
+        name = element["name"].lower()
+        if ("terminal" in name and "wood" not in name) or any(
+                word in name for word in ("rivet", "handle", "latch")):
+            for face in element["faces"].values():
+                x0, y0, x1, y1 = [round(value * 8) for value in face["uv"]]
+                if x0 != x1 and y0 != y1:
+                    draw.rectangle((min(x0, x1), min(y0, y1), max(x0, x1) - 1, max(y0, y1) - 1), fill=0)
+    return mask
+
+
+def detailed_crate(wood_index, paint, base_texture, paint_mask):
+    name = f"crate_{wood_index}_{paint}_deep"
+    texture = f"{MOD}:block/{name}"
+    image = base_texture
+    if paint:
+        dye = rgb(DYES[paint - 1])
+        tint = base_texture.convert("L").point(lambda value: int(value * .55))
+        brushed = Image.merge("RGB", tuple(tint.point(lambda value: min(255, int(value + channel * .69)))
+                                           for channel in dye))
+        image = Image.composite(brushed, base_texture, paint_mask)
+    png(ASSETS / f"textures/block/{name}.png", image)
+    for part in range(8, 26):
+        write(ASSETS / f"models/block/{name}_{part}.json",
+              {"parent": f"{MOD}:block/crate_geometry_{part}", "textures": {"crate": texture, "particle": texture}})
 
 
 def icon(wood, kind):
@@ -205,7 +267,6 @@ def main():
                "block.daldon_storage.terminal": "Storage Terminal", "item.daldon_storage.connector": "Signal Connector",
                "item.daldon_storage.storage_upgrade": "Storage Upgrade",
                "message.daldon_storage.clearance": "Clear a 3 × 3 × 2 space for the crate.",
-               "message.daldon_storage.clear_grid": "Clear the crafting grid before filling another recipe.",
                "message.daldon_storage.owner": "Only the owner can do that.",
                "message.daldon_storage.upgraded": "Storage upgraded to %s slots.",
                "message.daldon_storage.signal_taken": "Signal captured.",
@@ -213,13 +274,16 @@ def main():
                "message.daldon_storage.no_signal": "No valid storage signal.",
                "message.daldon_storage.pin_required": "Enter the PIN for this lock.",
                "message.daldon_storage.pack_failed": "Add selected items and a box with room. Empty the output first."}
+    paint_mask = crate_geometry()
     for wood_index, wood_type in enumerate(WOODS):
+        base_texture = Image.open(MODEL_SOURCE / f"{wood_type}_storage_crate.png").convert("RGB")
         base = rgb(WOOD_COLORS[wood_index])
         name = f"{wood_type}_crate"
         overrides = []
         for paint in range(17):
             color = base if paint == 0 else tuple(int(a * .20 + b * .80) for a, b in zip(base, rgb(DYES[paint - 1])))
             crate(wood_index, paint, color)
+            detailed_crate(wood_index, paint, base_texture, paint_mask)
             for part in range(26):
                 suffix = "_deep" if part >= 8 else ""
                 for facing, rotation in DIRECTIONS.items():

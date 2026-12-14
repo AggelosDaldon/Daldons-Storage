@@ -36,7 +36,7 @@ final class Vault extends BlockEntity {
 
     int capacity() { return 270 + upgrades * 27; }
     int used() { return used; }
-    boolean hasContentsOrUpgrades() { return upgrades != 0 || !entries.isEmpty(); }
+    int upgradeCount() { return upgrades; }
     Collection<Entry> entries() { return entries.values(); }
     @Override public <T> LazyOptional<T> getCapability(Capability<T> capability, Direction side) {
         if (!isRemoved() && capability == ForgeCapabilities.ITEM_HANDLER) return automation.cast();

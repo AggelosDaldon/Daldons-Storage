@@ -23,6 +23,8 @@ public final class TerminalClient {
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             MenuScreens.register(Storage.MENU.get(), Screen::new);
+            MenuScreens.register(Storage.WORKBENCH.get(),
+                net.minecraft.client.gui.screens.inventory.CraftingScreen::new);
             Storage.KITS.forEach(kit -> net.minecraft.client.renderer.item.ItemProperties.register(kit.get(),
                 Storage.id("paint"), (stack, level, entity, seed) -> stack.hasTag() ? stack.getTag().getInt("Paint") : 0));
         });
@@ -30,9 +32,9 @@ public final class TerminalClient {
 
     static void update(Update update) {
         var player = Minecraft.getInstance().player;
-        if (player != null && player.containerMenu instanceof TerminalMenu menu && menu.containerId == update.menu()) {
-            menu.receive(update);
-        }
+        if (player == null || player.containerMenu.containerId != update.menu()) return;
+        if (player.containerMenu instanceof TerminalMenu menu) menu.receive(update);
+        else if (player.containerMenu instanceof VaultWorkbenchMenu workbench) workbench.receive(update);
     }
 
     private record Category(String name, ItemStack icon, Set<Item> items, String namespace) {}
@@ -47,14 +49,12 @@ public final class TerminalClient {
         private int tabPage;
         private int scroll;
         private int lastChanges = -1;
-        private boolean crafting;
         private boolean pinOpen;
         private EditBox search;
         private EditBox pin;
         private Button submitPin;
         private Button clearPin;
         private Button packButton;
-        private Button clearGridButton;
 
         Screen(TerminalMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title);
@@ -83,14 +83,9 @@ public final class TerminalClient {
                 refresh();
             }).bounds(leftPos + 150, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Change view"))).build());
-            addRenderableWidget(Button.builder(Component.empty(), button -> {
-                crafting = !crafting;
-                scroll = 0;
-                menu.setClientCrafting(crafting);
-                send(crafting ? CRAFT_MODE : LEAVE_CRAFT, 0, null);
-                refresh();
-            }).bounds(leftPos + 168, topPos + 16, 16, 17)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage / Crafting"))).build());
+            addRenderableWidget(Button.builder(Component.empty(), button -> send(CRAFT_MODE, 0))
+                .bounds(leftPos + 168, topPos + 16, 16, 17)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Open crafting table"))).build());
             addRenderableWidget(Button.builder(Component.empty(), button -> {
                 if (!menu.clientOwner && !menu.clientLocked) return;
                 pinOpen = !pinOpen;
@@ -98,11 +93,8 @@ public final class TerminalClient {
                 if (pinOpen) setFocused(pin);
             }).bounds(leftPos + 186, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage lock"))).build());
-            packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0, null))
+            packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
                 .bounds(leftPos + 206, topPos + 174, 64, 18).build());
-            clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear"), button -> send(CLEAR_GRID, 0, null))
-                .bounds(leftPos + 20, topPos + 93, 33, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Return ingredients to inventory"))).build());
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
             pin.setFilter(value -> value.matches("[0-9]{0,4}"));
@@ -119,14 +111,14 @@ public final class TerminalClient {
 
         private void sendPin(boolean clear) {
             if (clear || pin.getValue().length() == 4) {
-                send(clear ? CLEAR_PIN : PIN, clear ? 0 : Integer.parseInt(pin.getValue()), null);
+                send(clear ? CLEAR_PIN : PIN, clear ? 0 : Integer.parseInt(pin.getValue()));
                 pin.setValue("");
                 pinOpen = false;
             }
         }
 
-        private void send(int kind, int index, net.minecraft.resources.ResourceLocation recipe) {
-            CHANNEL.sendToServer(new Action(menu.containerId, kind, menu.clientRevision, index, recipe));
+        private void send(int kind, int index) {
+            CHANNEL.sendToServer(new Action(menu.containerId, kind, menu.clientRevision, index));
         }
 
         @Override protected void containerTick() {
@@ -170,8 +162,8 @@ public final class TerminalClient {
             visible.clear();
             if (search == null) return;
             String query = search.getValue().trim().toLowerCase(Locale.ROOT);
-            List<Row> rows = crafting ? menu.clientRecipes : menu.clientStock;
-            Category category = !crafting && selected > 0 && selected <= categories.size() ? categories.get(selected - 1) : null;
+            List<Row> rows = menu.clientStock;
+            Category category = selected > 0 && selected <= categories.size() ? categories.get(selected - 1) : null;
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
                 ItemStack stack = row.item();
@@ -188,7 +180,7 @@ public final class TerminalClient {
 
         }
 
-        private int maxScroll() { return Math.max(0, (visible.size() + 8) / 9 - (crafting ? 2 : 5)); }
+        private int maxScroll() { return Math.max(0, (visible.size() + 8) / 9 - 5); }
 
         @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             renderBackground(graphics);
@@ -197,8 +189,6 @@ public final class TerminalClient {
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
-            clearGridButton.visible = crafting && !locked;
-            clearGridButton.active = !menu.grid.isEmpty();
             packButton.active = !locked && menu.slots.get(36 + Packing.INPUT).hasItem()
                 && !menu.slots.get(36 + Packing.OUTPUT).hasItem()
                 && menu.slots.subList(36, 36 + Packing.INPUT).stream().anyMatch(net.minecraft.world.inventory.Slot::hasItem);
@@ -208,21 +198,7 @@ public final class TerminalClient {
             Indexed entry = locked ? null : entry(mouseX, mouseY);
             if (entry != null && menu.getCarried().isEmpty()) {
                 var tooltip = new ArrayList<>(getTooltipFromItem(minecraft, entry.row().item()));
-                tooltip.add(Component.literal(crafting ? "Click to fill an empty crafting grid" : String.format(Locale.ROOT, "%,d stored", entry.row().count())));
-                if (crafting && minecraft.level != null) {
-                    var recipe = minecraft.level.getRecipeManager().byKey(entry.row().recipe()).orElse(null);
-                    if (recipe != null) {
-                        var ingredients = new LinkedHashMap<String, Integer>();
-                        for (var ingredient : recipe.getIngredients()) {
-                            ItemStack[] examples = ingredient.getItems();
-                            if (examples.length == 0) continue;
-                            String name = examples[0].getHoverName().getString();
-                            if (examples.length > 1) name += " (+" + (examples.length - 1) + " variants)";
-                            ingredients.merge(name, 1, Integer::sum);
-                        }
-                        ingredients.forEach((name, amount) -> tooltip.add(Component.literal(amount + " × " + name)));
-                    }
-                }
+                tooltip.add(Component.literal(String.format(Locale.ROOT, "%,d stored", entry.row().count())));
                 graphics.renderTooltip(font, tooltip, entry.row().item().getTooltipImage(), mouseX, mouseY);
             }
             if (!locked && inside(mouseX, mouseY, leftPos + 100, topPos + 3, 84, 11) && menu.clientCapacity >= 270) {
@@ -235,26 +211,25 @@ public final class TerminalClient {
         }
 
         @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-            graphics.drawString(font, crafting ? "Crafting" : MODES[mode], 21, 6, 0x404040, false);
+            graphics.drawString(font, MODES[mode], 21, 6, 0xff352619, false);
             String capacity = menu.clientUsed + " / " + menu.clientCapacity;
-            graphics.drawString(font, capacity, 184 - font.width(capacity), 6, 0x404040, false);
-            graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0x404040, false);
-            graphics.drawString(font, "Packing", 209, 36, 0x404040, false);
-            graphics.drawString(font, "In   →  Out", 210, 146, 0x404040, false);
-            if (crafting && !menu.clientLocked && !pinOpen) {
-                graphics.drawString(font, "→", 124, 98, 0xff404040, false);
-            }
+            graphics.drawString(font, capacity, 184 - font.width(capacity), 6, 0xff352619, false);
+            graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xff352619, false);
+            graphics.drawString(font, "Packing", 209, 36, 0xff352619, false);
+            graphics.drawString(font, "In   →  Out", 210, 146, 0xff352619, false);
+
         }
 
         @Override protected void renderBg(GuiGraphics graphics, float delta, int mouseX, int mouseY) {
             int x = leftPos;
             int y = topPos;
             graphics.fill(x, y, x + imageWidth, y + imageHeight, 0xff171717);
-            graphics.fill(x + 1, y + 1, x + imageWidth - 2, y + imageHeight - 2, 0xffffffff);
-            graphics.fill(x + 3, y + 3, x + imageWidth - 3, y + imageHeight - 3, 0xffc6c6c6);
-            graphics.fill(x + 201, y + 33, x + 202, y + 210, 0xff8b8b8b);
-            int length = crafting ? 18 : 45;
-            for (int i = 0; i < length; i++) {
+            graphics.fill(x + 1, y + 1, x + imageWidth - 2, y + imageHeight - 2, 0xffad8659);
+            graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xff795534);
+            graphics.fillGradient(x + 5, y + 5, x + imageWidth - 5, y + imageHeight - 5, 0xffeadac0, 0xffc9ae8c);
+            graphics.fill(x + 6, y + 124, x + 199, y + 125, 0xffae8f6c);
+            graphics.fill(x + 201, y + 33, x + 202, y + 210, 0xffae8f6c);
+            for (int i = 0; i < 45; i++) {
                 int px = x + 20 + i % 9 * 18;
                 int py = y + 36 + i / 9 * 18;
                 slot(graphics, px, py);
@@ -269,22 +244,29 @@ public final class TerminalClient {
             for (var entry : menu.slots) {
                 if (entry.isActive()) slot(graphics, x + entry.x - 1, y + entry.y - 1);
             }
-            graphics.fill(x + 185, y + 36, x + 194, y + (crafting ? 72 : 126), 0xff777777);
-            int thumb = maxScroll() == 0 ? 0 : (crafting ? 21 : 75) * scroll / maxScroll();
-            graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffe6e6e6);
+            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff664d38);
+            int thumb = maxScroll() == 0 ? 0 : 75 * scroll / maxScroll();
+            graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffd5ab73);
             if (menu.clientLocked || pinOpen) {
                 graphics.fill(x + 42, y + 51, x + 160, y + 120, 0xff393939);
-                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xffc6c6c6);
+                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xffeadac0);
                 graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, 0xff404040);
             }
-            if (!crafting && mode != 0 && !menu.clientLocked) {
+            if (mode != 0 && !menu.clientLocked) {
                 for (int pos = 0; pos < 6; pos++) {
                     int tab = tabPage * 6 + pos;
                     if (tab > categories.size()) break;
                     int tx = x + 7 + pos * 27;
-                    graphics.fill(tx, y - 22, tx + 25, y + 3, 0xff202020);
-                    graphics.fill(tx + 1, y - 21, tx + 24, y + 3, tab == selected ? 0xffc6c6c6 : 0xffa4a4a4);
-                    graphics.renderItem(tab == 0 ? new ItemStack(Items.CHEST) : categories.get(tab - 1).icon(), tx + 4, y - 19);
+                    boolean active = tab == selected;
+                    boolean hovered = inside(mouseX, mouseY, tx, y - 22, 25, 22);
+                    graphics.fill(tx, y - 19, tx + 25, y + 1, 0xff3d2c20);
+                    graphics.fill(tx + 2, y - 22, tx + 23, y - 19, 0xff3d2c20);
+                    graphics.fillGradient(tx + 2, y - 20, tx + 23, y + 1,
+                        active ? 0xffe9c88c : hovered ? 0xffb6956d : 0xff987653,
+                        active ? 0xffb6854d : 0xff725337);
+                    graphics.fill(tx + 4, y - 18, tx + 21, y - 2, 0xff6a4e36);
+                    if (active) graphics.fill(tx + 2, y - 1, tx + 23, y + 2, 0xfff0cc7f);
+                    graphics.renderItem(tab == 0 ? new ItemStack(Items.CHEST) : categories.get(tab - 1).icon(), tx + 4, y - 18);
                 }
                 if (tabPage > 0) graphics.drawString(font, "<", x + 174, y - 15, 0xffffffff);
                 if ((tabPage + 1) * 6 <= categories.size()) graphics.drawString(font, ">", x + 188, y - 15, 0xffffffff);
@@ -335,8 +317,8 @@ public final class TerminalClient {
 
         private static void slot(GuiGraphics graphics, int x, int y) {
             graphics.fill(x, y, x + 18, y + 18, 0xffffffff);
-            graphics.fill(x, y, x + 17, y + 17, 0xff373737);
-            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff8b8b8b);
+            graphics.fill(x, y, x + 17, y + 17, 0xff594330);
+            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff95795d);
         }
 
         private static boolean inside(double x, double y, int left, int top, int width, int height) {
@@ -344,13 +326,13 @@ public final class TerminalClient {
         }
 
         private int tabAt(double x, double y) {
-            if (crafting || mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
+            if (mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
             int tab = tabPage * 6 + ((int) x - leftPos - 7) / 27;
             return tab <= categories.size() ? tab : -1;
         }
 
         private Indexed entry(double mouseX, double mouseY) {
-            if (!inside(mouseX, mouseY, leftPos + 20, topPos + 36, 162, crafting ? 36 : 90)) return null;
+            if (!inside(mouseX, mouseY, leftPos + 20, topPos + 36, 162, 90)) return null;
             int index = ((int) mouseX - leftPos - 20) / 18 + (((int) mouseY - topPos - 36) / 18 + scroll) * 9;
             return index < visible.size() ? visible.get(index) : null;
         }
@@ -365,7 +347,7 @@ public final class TerminalClient {
                 }
                 return true;
             }
-            if (!crafting && mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
+            if (mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
                 if (x < leftPos + 185) tabPage = Math.max(0, tabPage - 1);
                 else tabPage = Math.min(categories.size() / 6, tabPage + 1);
                 return true;
@@ -377,24 +359,21 @@ public final class TerminalClient {
                 refresh();
                 return true;
             }
-            if ((button == 0 || button == 1) && inside(x, y, leftPos + 20, topPos + 36, 162, crafting ? 36 : 90)) {
+            if ((button == 0 || button == 1) && inside(x, y, leftPos + 20, topPos + 36, 162, 90)) {
                 Indexed entry = entry(x, y);
-                if (crafting) {
-                    if (entry != null) send(CRAFT, 0, entry.row().recipe());
-                }
-                else if (!menu.getCarried().isEmpty()) send(DEPOSIT, 0, null);
-                else if (entry != null) send(hasShiftDown() ? TAKE_INVENTORY : button == 1 ? TAKE_HALF : TAKE, entry.index(), null);
+                if (!menu.getCarried().isEmpty()) send(DEPOSIT, 0);
+                else if (entry != null) send(hasShiftDown() ? TAKE_INVENTORY : button == 1 ? TAKE_HALF : TAKE, entry.index());
                 return true;
             }
-            if (inside(x, y, leftPos + 185, topPos + 36, 9, crafting ? 36 : 90)) {
-                scroll = Math.max(0, Math.min(maxScroll(), (int) Math.round((y - topPos - 42) * maxScroll() / (crafting ? 21 : 75))));
+            if (inside(x, y, leftPos + 185, topPos + 36, 9, 90)) {
+                scroll = Math.max(0, Math.min(maxScroll(), (int) Math.round((y - topPos - 42) * maxScroll() / 75)));
                 return true;
             }
             return super.mouseClicked(x, y, button);
         }
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
-            if (!menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, crafting ? 36 : 90)) {
+            if (!menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(amount)));
                 return true;
             }

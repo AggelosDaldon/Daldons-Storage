@@ -134,8 +134,20 @@ public final class StorageGameTests {
         var explosion = world.explode(null, target.getX() + 0.5, target.getY() + 1, target.getZ() + 0.5, 4, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
         test.assertTrue(world.getBlockEntity(anchor) == vault && !explosion.getToBlow().contains(anchor), "TNT leaves vault intact");
         test.assertTrue(!state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Empty hand cannot break crate");
+        test.assertTrue(vault.insert(new ItemStack(Items.APPLE), 100) == 100 && vault.upgrade(), "Crate contains stock and an upgrade");
+        BlockPos rear = anchor.relative(front.getOpposite(), 2).relative(front.getCounterClockWise(), 2).above();
+        var rearState = world.getBlockState(rear);
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
-        test.assertTrue(state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Axe breaks crate");
+        test.assertTrue(rearState.getDestroySpeed(world, rear) == Blocks.OBSIDIAN.defaultBlockState().getDestroySpeed(world, rear),
+            "Crate hardness matches obsidian");
+        test.assertTrue(rearState.onDestroyedByPlayer(world, rear, player, true, rearState.getFluidState()), "An axe breaks the rear corner");
+        var drops = world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+            new net.minecraft.world.phys.AABB(rear).inflate(2)).stream()
+            .map(net.minecraft.world.entity.item.ItemEntity::getItem).toList();
+        test.assertTrue(drops.stream().filter(stack -> stack.is(Items.APPLE)).mapToInt(ItemStack::getCount).sum() == 100,
+            "Every stored apple drops near the broken corner");
+        test.assertTrue(drops.stream().filter(stack -> stack.is(Storage.KITS.get(1).get())).count() == 1
+            && drops.stream().anyMatch(stack -> stack.is(Storage.UPGRADE.get())), "One crate and its upgrade drop separately");
         for (int i = 0; i < 18; i++) {
             BlockPos part = anchor.relative(front.getCounterClockWise(), i % 3)
                 .above(i / 3 % 2).relative(front.getOpposite(), i / 6);
@@ -174,21 +186,21 @@ public final class StorageGameTests {
             new com.mojang.authlib.GameProfile(UUID.randomUUID(), "craft-test"));
         Vault vault = vault(test);
         var inventory = player.getInventory();
-        player.containerMenu = new TerminalMenu(9, inventory, vault);
+        player.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
+            new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player);
+        var workbench = new VaultWorkbenchMenu(9, inventory, vault, () -> true, false);
+        player.containerMenu = workbench;
         inventory.setItem(0, new ItemStack(Items.STICK, 2));
         vault.insert(new ItemStack(Items.IRON_INGOT), 3);
-        var recipe = new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe");
-        test.assertTrue(VaultCrafting.available(inventory, vault).stream().anyMatch(row -> recipe.equals(row.recipe())),
-            "Combined ingredients make the pickaxe craftable");
-        var menu = (TerminalMenu) player.containerMenu;
-        VaultCrafting.fill(inventory, vault, recipe, menu.grid);
+        var recipe = world.getRecipeManager().byKey(new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe"))
+            .orElseThrow();
+        workbench.handlePlacement(false, recipe, player);
         test.assertTrue(vault.used() == 0 && !inventory.contains(new ItemStack(Items.STICK)),
-            "Filling debits the crate and player inventory");
-        test.assertTrue(menu.slots.get(36 + Packing.OUTPUT + 1).getItem().is(Items.IRON_PICKAXE),
-            "The crafting result slot assembles the selected recipe");
-        test.assertTrue(menu.grid.removeItem(4, 1).is(Items.STICK), "The center stick was removed");
-        test.assertTrue(menu.slots.get(36 + Packing.OUTPUT + 1).getItem().isEmpty(),
-            "Removing an ingredient removes the result");
+            "Vanilla recipe placement debits the crate and player inventory");
+        test.assertTrue(workbench.getSlot(0).getItem().is(Items.IRON_PICKAXE),
+            "The vanilla result slot assembles the selected recipe");
+        test.assertTrue(workbench.getSlot(5).remove(1).is(Items.STICK), "The center stick was removed");
+        test.assertTrue(workbench.getSlot(0).getItem().isEmpty(), "Removing an ingredient removes the result");
         test.succeed();
     }
 
