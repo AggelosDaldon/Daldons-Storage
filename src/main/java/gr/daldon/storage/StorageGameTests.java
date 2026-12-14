@@ -423,6 +423,39 @@ public final class StorageGameTests {
         test.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void enderDirectoryAndTransfer(GameTestHelper test) {
+        var world = test.getLevel();
+        var player = new net.minecraft.server.level.ServerPlayer(world.getServer(), world,
+            new com.mojang.authlib.GameProfile(UUID.randomUUID(), "ender-test"));
+        var stranger = new net.minecraft.server.level.ServerPlayer(world.getServer(), world,
+            new com.mojang.authlib.GameProfile(UUID.randomUUID(), "other-test"));
+        Vault source = vault(test);
+        source.lock.claim(player.getUUID());
+        EnderDirectory directory = EnderDirectory.get(world.getServer());
+        test.assertTrue(directory.install(player, source), "Owner activates Ender upgrade");
+        test.assertTrue(!directory.install(stranger, source) && directory.resolve(stranger) == null,
+            "Another player cannot access the personal Ender link");
+        test.assertTrue(directory.resolve(player) == source && !directory.install(player, source),
+            "Owner resolves the original vault and cannot install twice");
+        EnderDirectory restored = EnderDirectory.load(directory.save(new CompoundTag()));
+        test.assertTrue(restored.resolve(player) == source, "Ender link persists across save/load");
+        Vault target = new Vault(source.getBlockPos().offset(1,0,0), source.getBlockState());
+        ItemStack marked = new ItemStack(Items.DIAMOND);
+        marked.setHoverName(net.minecraft.network.chat.Component.literal("Keep NBT"));
+        target.insert(new ItemStack(Items.COBBLESTONE), 269 * 64);
+        source.insert(marked, 70);
+        test.assertTrue(source.transferTo(target) == 64 && source.entries().iterator().next().count() == 6,
+            "Partial transfer conserves items when destination fills");
+        test.assertTrue(target.entries().stream().anyMatch(e -> ItemStack.isSameItemSameTags(e.item(), marked) && e.count() == 64),
+            "Named item NBT survives transfer");
+        test.assertTrue(source.transferTo(target) == 0 && source.transferTo(source) == 0,
+            "Full destination and self-transfer are safe");
+        directory.remove(source);
+        test.assertTrue(directory.resolve(player) == null, "Removed vault loses Ender access");
+        test.succeed();
+    }
+
     private static Vault vault(GameTestHelper test) {
         BlockPos pos = test.absolutePos(new BlockPos(3, 2, 3));
         test.getLevel().setBlock(pos, Storage.BLOCK.get().defaultBlockState(), Block.UPDATE_ALL);
