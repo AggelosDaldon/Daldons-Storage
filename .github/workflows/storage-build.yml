@@ -1,0 +1,27 @@
+name: Forge 1.20.1 build
+on:
+  push:
+    branches: [storage-0.5.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install Pillow
+      - run: bash gradlew build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daldons-Storage-0.5.0
+          path: build/libs/*.jar
+          if-no-files-found: error
