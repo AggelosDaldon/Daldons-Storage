@@ -315,7 +315,10 @@ def main():
     write(ASSETS / "blockstates/terminal.json", {"variants": {
         f"facing={facing}": {"model": f"{MOD}:block/terminal", **({"y": angle} if angle else {})}
         for facing, angle in DIRECTIONS.items()}})
-    write(ASSETS / "models/item/terminal.json", {"parent": f"{MOD}:block/terminal"})
+    item_screen = {**screen, "from": [2, 3, 7], "to": [14, 12, 9]}
+    write(ASSETS / "models/item/terminal.json", {"parent": "minecraft:block/block",
+          "textures": {"crate": f"{MOD}:block/terminal", "particle": f"{MOD}:block/terminal"},
+          "elements": [item_screen]})
     for name in ("storage_upgrade", "connector"):
         png(ASSETS / f"textures/item/{name}.png", icon(rgb("785636"), name))
         write(ASSETS / f"models/item/{name}.json",

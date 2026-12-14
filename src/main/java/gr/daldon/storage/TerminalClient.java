@@ -41,6 +41,24 @@ public final class TerminalClient {
     private record Category(String name, ItemStack icon, Set<Item> items, String namespace) {}
     private record Indexed(int index, Row row) {}
 
+    private static final class WoodButton extends Button {
+        WoodButton(int x, int y, int w, int h, String text, Button.OnPress press) {
+            super(x, y, w, h, Component.literal(text), press, DEFAULT_NARRATION);
+        }
+
+        @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+            int edge = active ? 0xffc7a576 : 0xff7c6b56;
+            int face = !active ? 0xff574c3c : isHoveredOrFocused() ? 0xffad865a : 0xff79583d;
+            graphics.fill(x, y, x + w, y + h, 0xff37291e);
+            graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, face);
+            graphics.fill(x + 1, y + 1, x + w - 1, y + 2, edge);
+            graphics.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, 0xff523b2b);
+            graphics.drawCenteredString(Minecraft.getInstance().font, getMessage(),
+                x + w / 2, y + (h - 8) / 2, active ? 0xfff5e8d1 : 0xffb5aa99);
+        }
+    }
+
     private static final class Screen extends AbstractContainerScreen<TerminalMenu> implements RecipeUpdateListener {
         private static final String[] MODES = {"All items", "Creative tabs", "By mod"};
         private final List<Indexed> visible = new ArrayList<>();
@@ -112,18 +130,12 @@ public final class TerminalClient {
                 if (pinOpen) setFocused(pin);
             }).bounds(leftPos + 163, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage lock"))).build());
-            addRenderableWidget(Button.builder(Component.literal("Storage"), button -> switchPanel(0))
-                .bounds(leftPos + 187, topPos + 16, 51, 17).build());
-            addRenderableWidget(Button.builder(Component.literal("Crafting"), button -> switchPanel(1))
-                .bounds(leftPos + 241, topPos + 16, 54, 17).build());
-            addRenderableWidget(Button.builder(Component.literal("Pack"), button -> switchPanel(2))
-                .bounds(leftPos + 298, topPos + 16, 44, 17).build());
-            packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
-                .bounds(leftPos + 191, topPos + 124, 73, 15).build());
-            unpackButton = addRenderableWidget(Button.builder(Component.literal("Unpack"), button -> send(UNPACK, 0))
-                .bounds(leftPos + 268, topPos + 124, 74, 15).build());
-            clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear grid"), button -> send(CLEAR_GRID, 0))
-                .bounds(leftPos + 212, topPos + 112, 77, 16).build());
+            addRenderableWidget(new WoodButton(leftPos + 187, topPos + 16, 51, 17, "Storage", button -> switchPanel(0)));
+            addRenderableWidget(new WoodButton(leftPos + 241, topPos + 16, 54, 17, "Crafting", button -> switchPanel(1)));
+            addRenderableWidget(new WoodButton(leftPos + 298, topPos + 16, 44, 17, "Pack", button -> switchPanel(2)));
+            packButton = addRenderableWidget(new WoodButton(leftPos + 12, topPos + 201, 77, 17, "Pack Items", button -> send(PACK, 0)));
+            unpackButton = addRenderableWidget(new WoodButton(leftPos + 93, topPos + 201, 76, 17, "Unpack", button -> send(UNPACK, 0)));
+            clearGridButton = addRenderableWidget(new WoodButton(leftPos + 212, topPos + 112, 77, 16, "Clear grid", button -> send(CLEAR_GRID, 0)));
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
             pin.setFilter(value -> value.matches("[0-9]{0,4}"));
@@ -291,8 +303,9 @@ public final class TerminalClient {
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
             if (packingMode) {
                 graphics.drawString(font, "Pack selection", 207, 37, PANEL_TEXT, false);
-                graphics.drawString(font, "Box", 231, 109, PANEL_TEXT, false);
-                graphics.drawString(font, "→", 265, 109, 0xffdcb77a, false);
+                graphics.drawString(font, "In", 230, 109, PANEL_TEXT, false);
+                graphics.drawString(font, "→", 263, 109, 0xffdcb77a, false);
+                graphics.drawString(font, "Out", 303, 109, PANEL_TEXT, false);
                 graphics.drawString(font, "Stored items", 12, 136, PANEL_TEXT, false);
                 graphics.drawString(font, "Shift-click to stage items", 12, 151, PANEL_TEXT, false);
                 graphics.drawString(font, "Place a box in the input.", 12, 163, PANEL_TEXT, false);
@@ -334,6 +347,11 @@ public final class TerminalClient {
                 graphics.renderItemDecorations(font, row.item(), px + 1, py + 1, "");
                 if (row.count() > 1) drawAmount(graphics, quantity(row.count()), px + 17, py + 12);
             }
+            if (packingMode || craftingPage) {
+                graphics.fill(x + 184, y + 38, x + 185, y + 125, 0xffb08a60);
+            }
+            graphics.fill(x + 174, y + 132, x + 344, y + 222, 0xff513b2b);
+            graphics.fill(x + 175, y + 133, x + 343, y + 221, 0xff795c40);
             for (var entry : menu.slots) {
                 if (entry.isActive()) slot(graphics, x + entry.x - 1, y + entry.y - 1);
             }

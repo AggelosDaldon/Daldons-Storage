@@ -20,6 +20,8 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install Pillow
       - run: bash gradlew build --no-daemon
+      - run: bash gradlew runGameTestServer --no-daemon
+        continue-on-error: true
       - uses: actions/upload-artifact@v4
         with:
           name: Daldons-Storage-0.5.1
