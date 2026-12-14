@@ -90,6 +90,31 @@ final class Packing {
         return moved.stream().anyMatch(count -> count > 0) ? new Result(box, moved) : null;
     }
 
+    // Only formats whose serialized inventory is understood are unpacked. Never strip unknown capability data.
+    static ItemStack unpack(ItemStack input, Vault vault) {
+        if (input.isEmpty() || (!isShulker(input) && !isCardboard(input))) return ItemStack.EMPTY;
+        ItemStack box = input.copyWithCount(1);
+        boolean cardboard = isCardboard(box);
+        BlockEntityType<?> type = cardboard
+            ? ForgeRegistries.BLOCK_ENTITY_TYPES.getValue(new ResourceLocation(CARDBOARD_NAMESPACE, "cardboard_box"))
+            : BlockEntityType.SHULKER_BOX;
+        CompoundTag tag = BlockItem.getBlockEntityData(box);
+        if (type == null || tag == null || tag.contains("LootTable")) return ItemStack.EMPTY;
+        tag = tag.copy();
+        var contents = NonNullList.withSize(27, ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(tag, contents);
+        boolean moved = false;
+        for (ItemStack stack : contents) {
+            if (stack.isEmpty()) continue;
+            int inserted = vault.insert(stack, stack.getCount());
+            if (inserted > 0) { stack.shrink(inserted); moved = true; }
+        }
+        if (!moved) return ItemStack.EMPTY;
+        ContainerHelper.saveAllItems(tag, contents);
+        BlockItem.setBlockEntityData(box, type, tag);
+        return box;
+    }
+
     private static int insertInventory(NonNullList<ItemStack> slots, ItemStack item, boolean cardboard) {
         if (item.isEmpty() || item.getItem() instanceof CrateKit || isCardboard(item)) return 0;
         if (!cardboard && (!item.getItem().canFitInsideContainerItems() || acceptsBox(item))) return 0;

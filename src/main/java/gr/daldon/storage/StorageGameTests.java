@@ -73,6 +73,25 @@ public final class StorageGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void unpackKeepsRemainder(GameTestHelper test) {
+        Vault vault = vault(test);
+        vault.insert(new ItemStack(Items.COBBLESTONE), 269 * 64);
+        SimpleContainer slots = new SimpleContainer(Packing.OUTPUT + 1);
+        slots.setItem(Packing.INPUT, new ItemStack(Items.BLUE_SHULKER_BOX));
+        slots.setItem(0, new ItemStack(Items.APPLE, 64));
+        slots.setItem(1, new ItemStack(Items.BREAD, 12));
+        var packed = Packing.plan(slots);
+        test.assertTrue(packed != null, "Box prepared");
+        ItemStack unpacked = Packing.unpack(packed.box(), vault);
+        test.assertTrue(!unpacked.isEmpty() && vault.used() == 270, "One available slot filled");
+        var remainder = NonNullList.withSize(27, ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(BlockItem.getBlockEntityData(unpacked), remainder);
+        test.assertTrue(remainder.stream().mapToInt(ItemStack::getCount).sum() == 12, "Unfitting contents remain in box");
+        test.assertTrue(Packing.unpack(unpacked, vault).isEmpty(), "Full storage does not consume box");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void installedCardboardBoxRoundTrip(GameTestHelper test) {
         if (!net.minecraftforge.fml.ModList.get().isLoaded("daldons_cardboard_boxes")) {
             test.succeed();

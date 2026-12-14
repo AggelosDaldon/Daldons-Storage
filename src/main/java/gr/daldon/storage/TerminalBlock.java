@@ -83,18 +83,20 @@ final class TerminalBlock extends BaseEntityBlock {
     @Override public net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
             net.minecraft.world.phys.shapes.CollisionContext context) {
         return switch (state.getValue(ContainerBlock.FACING)) {
-            case NORTH -> Block.box(4, 3, 7, 12, 12, 8);
-            case SOUTH -> Block.box(4, 3, 8, 12, 12, 9);
-            case EAST -> Block.box(8, 3, 4, 9, 12, 12);
-            case WEST -> Block.box(7, 3, 4, 8, 12, 12);
-            default -> Block.box(4, 3, 7, 12, 12, 8);
+            case NORTH -> Block.box(2, 3, 14, 14, 12, 16);
+            case SOUTH -> Block.box(2, 3, 0, 14, 12, 2);
+            case EAST -> Block.box(0, 3, 2, 2, 12, 14);
+            case WEST -> Block.box(14, 3, 2, 16, 12, 14);
+            default -> Block.box(2, 3, 14, 14, 12, 16);
         };
     }
 
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new Endpoint(pos, state); }
     @Override public RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(ContainerBlock.FACING); }
-    @Override public BlockState getStateForPlacement(BlockPlaceContext context) { return defaultBlockState().setValue(ContainerBlock.FACING, context.getHorizontalDirection().getOpposite()); }
+    @Override public BlockState getStateForPlacement(BlockPlaceContext context) { Direction face = context.getClickedFace();
+        if (!face.getAxis().isHorizontal()) return null;
+        return defaultBlockState().setValue(ContainerBlock.FACING, face); }
 
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state,
                                      net.minecraft.world.entity.LivingEntity entity, net.minecraft.world.item.ItemStack stack) {

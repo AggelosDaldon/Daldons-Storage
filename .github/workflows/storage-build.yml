@@ -22,6 +22,6 @@ jobs:
       - run: bash gradlew build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: Daldons-Storage-0.5.0
+          name: Daldons-Storage-0.5.1
           path: build/libs/*.jar
           if-no-files-found: error

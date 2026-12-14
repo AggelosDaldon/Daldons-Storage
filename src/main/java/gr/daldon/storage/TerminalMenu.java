@@ -64,17 +64,17 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
             });
         }
         for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col + row * 9 + 9, 164 + col * 18, 139 + row * 18));
+            for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col + row * 9 + 9, 180 + col * 18, 145 + row * 18));
         }
-        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 164 + col * 18, 197));
+        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 180 + col * 18, 203));
         for (int i = 0; i < Packing.INPUT; i++) {
-            addSlot(new PackingSlot(i, 34 + (i % 3) * 18, 49 + (i / 3) * 18));
+            addSlot(new PackingSlot(i, 207 + (i % 5) * 18, 48 + (i / 5) * 18));
         }
-        addSlot(new PackingSlot(Packing.INPUT, 35, 154) {
+        addSlot(new PackingSlot(Packing.INPUT, 210, 105) {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return super.mayPlace(stack) && Packing.acceptsBox(stack); }
         });
-        addSlot(new PackingSlot(Packing.OUTPUT, 70, 154) {
+        addSlot(new PackingSlot(Packing.OUTPUT, 282, 105) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
     }
@@ -226,6 +226,17 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         }
         ItemStack item = slot.getItem();
         if (item.isEmpty()) return ItemStack.EMPTY;
+        if (packingMode) {
+            ItemStack before = item.copy();
+            int first = INVENTORY_END;
+            int input = first + Packing.INPUT;
+            if (Packing.acceptsBox(item) && !slots.get(input).hasItem()) {
+                if (!moveItemStackTo(item, input, input + 1, false)) return ItemStack.EMPTY;
+            } else if (!moveItemStackTo(item, first, input, false)) return ItemStack.EMPTY;
+            if (item.isEmpty()) slot.set(ItemStack.EMPTY);
+            else slot.setChanged();
+            return before;
+        }
         int moved = vault.insert(item, item.getCount());
         if (moved == 0) return ItemStack.EMPTY;
         ItemStack result = item.copyWithCount(moved);
@@ -251,6 +262,14 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
             } else {
                 player.displayClientMessage(Component.translatable("message.daldon_storage.pack_failed"), true);
             }
+        } else if (action.kind() == UNPACK && packingMode) {
+            if (packing.getItem(Packing.OUTPUT).isEmpty()) {
+                ItemStack box = Packing.unpack(packing.getItem(Packing.INPUT), vault);
+                if (!box.isEmpty()) {
+                    packing.removeItem(Packing.INPUT, 1);
+                    packing.setItem(Packing.OUTPUT, box);
+                } else player.displayClientMessage(Component.literal("Nothing to unpack, unsupported box, or storage is full."), true);
+            }
         } else if (action.kind() == PACKING_MODE) {
             setPackingMode(action.row() != 0);
         } else if (action.kind() == CLEAR_GRID && !packingMode) {
@@ -263,7 +282,12 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         } else if (action.revision() == sentRevision && sentRevision == vault.revision
             && action.row() >= 0 && action.row() < stock.size()) {
             Vault.Entry entry = stock.get(action.row());
-            if (action.kind() == TAKE_INVENTORY) {
+            if (action.kind() == TAKE_PACK && packingMode) {
+                ItemStack moved = entry.item().copyWithCount((int) Math.min(entry.count(), entry.item().getMaxStackSize()));
+                int before = moved.getCount();
+                moveItemStackTo(moved, INVENTORY_END, INVENTORY_END + Packing.INPUT, false);
+                vault.extract(entry.item(), before - moved.getCount());
+            } else if (action.kind() == TAKE_INVENTORY) {
                 ItemStack moved = entry.item().copyWithCount((int) Math.min(entry.count(), entry.item().getMaxStackSize()));
                 int before = moved.getCount();
                 moveItemStackTo(moved, CRAFT_SLOTS, INVENTORY_END, false);

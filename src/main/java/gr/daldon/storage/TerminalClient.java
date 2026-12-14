@@ -63,15 +63,20 @@ public final class TerminalClient {
         private Button submitPin;
         private Button clearPin;
         private Button packButton;
+        private Button unpackButton;
+        private boolean stockPage() { return !craftingPage; }
+        private int stockColumns() { return packingMode ? 9 : 18; }
+        private int stockWidth() { return stockColumns() * 18; }
+        private int scrollX() { return 12 + stockWidth() + 3; }
         private Button modeButton;
         private Button clearGridButton;
 
         Screen(TerminalMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title);
-            imageWidth = 330;
-            imageHeight = 218;
-            inventoryLabelX = 164;
-            inventoryLabelY = 128;
+            imageWidth = 350;
+            imageHeight = 226;
+            inventoryLabelX = 180;
+            inventoryLabelY = 134;
         }
 
         @Override protected void init() {
@@ -79,12 +84,12 @@ public final class TerminalClient {
             super.init();
             topPos = Math.max(22, topPos);
             menu.showCraftSlots = craftingPage;
-            bookX = leftPos + 9;
+            bookX = leftPos + 31;
             bookY = topPos + 36;
             // Keep the native book open after recipe placement and position it beside our slots.
             recipeBook.init(147 + 2 * (bookX + 86), 166 + 2 * bookY, minecraft, false, menu);
             if (recipeBook.isVisible() != craftingPage) recipeBook.toggleVisibility();
-            search = new EditBox(font, leftPos + 21, topPos + 17, 127, 15, Component.literal("Search"));
+            search = new EditBox(font, leftPos + 12, topPos + 17, 127, 15, Component.literal("Search"));
             search.setMaxLength(80);
             search.setHint(Component.literal("Search…"));
             search.setValue(query);
@@ -97,7 +102,7 @@ public final class TerminalClient {
                 selected = tabPage = scroll = 0;
                 rebuildCategories();
                 refresh();
-            }).bounds(leftPos + 150, topPos + 16, 16, 17)
+            }).bounds(leftPos + 142, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Change view"))).build());
 
             addRenderableWidget(Button.builder(Component.empty(), button -> {
@@ -105,16 +110,18 @@ public final class TerminalClient {
                 pinOpen = !pinOpen;
                 pin.setValue("");
                 if (pinOpen) setFocused(pin);
-            }).bounds(leftPos + 186, topPos + 16, 16, 17)
+            }).bounds(leftPos + 163, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage lock"))).build());
             addRenderableWidget(Button.builder(Component.literal("Storage"), button -> switchPanel(0))
-                .bounds(leftPos + 205, topPos + 16, 41, 17).build());
+                .bounds(leftPos + 187, topPos + 16, 51, 17).build());
             addRenderableWidget(Button.builder(Component.literal("Crafting"), button -> switchPanel(1))
-                .bounds(leftPos + 246, topPos + 16, 42, 17).build());
+                .bounds(leftPos + 241, topPos + 16, 54, 17).build());
             addRenderableWidget(Button.builder(Component.literal("Pack"), button -> switchPanel(2))
-                .bounds(leftPos + 288, topPos + 16, 36, 17).build());
+                .bounds(leftPos + 298, topPos + 16, 44, 17).build());
             packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
-                .bounds(leftPos + 27, topPos + 177, 82, 18).build());
+                .bounds(leftPos + 191, topPos + 124, 73, 15).build());
+            unpackButton = addRenderableWidget(Button.builder(Component.literal("Unpack"), button -> send(UNPACK, 0))
+                .bounds(leftPos + 268, topPos + 124, 74, 15).build());
             clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear grid"), button -> send(CLEAR_GRID, 0))
                 .bounds(leftPos + 212, topPos + 112, 77, 16).build());
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
@@ -134,6 +141,8 @@ public final class TerminalClient {
         private void switchPanel(int page) {
             if (menu.clientLocked) return;
             packingMode = page == 2;
+            scroll = 0;
+            setFocused(null);
             craftingPage = page == 1;
             menu.showCraftSlots = craftingPage;
             menu.setPackingMode(packingMode);
@@ -147,7 +156,7 @@ public final class TerminalClient {
         }
 
         private boolean overBook(double x, double y) {
-            return showBook() && inside(x, y, bookX, bookY, 147, 166);
+            return showBook() && inside(x, y, bookX - 30, bookY, 177, 166);
         }
 
         @Override public RecipeBookComponent getRecipeBookComponent() { return recipeBook; }
@@ -231,16 +240,18 @@ public final class TerminalClient {
 
         }
 
-        private int maxScroll() { return Math.max(0, (visible.size() + 8) / 9 - 5); }
+        private int maxScroll() { return Math.max(0, (visible.size() + stockColumns() - 1) / stockColumns() - 5); }
 
         @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             renderBackground(graphics);
             boolean locked = menu.clientLocked || pinOpen;
-            search.visible = modeButton.visible = !locked && storagePage();
+            search.visible = modeButton.visible = !locked && stockPage();
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
-            packButton.visible = packingMode && !locked;
+            packButton.visible = unpackButton.visible = packingMode && !locked;
+            unpackButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
+                && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem();
             clearGridButton.visible = craftingPage && !locked;
             clearGridButton.active = menu.hasCraftIngredients();
             packButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
@@ -264,7 +275,7 @@ public final class TerminalClient {
                 tooltip.add(Component.literal(String.format(Locale.ROOT, "%,d stored", entry.row().count())));
                 graphics.renderTooltip(font, tooltip, entry.row().item().getTooltipImage(), mouseX, mouseY);
             }
-            if (!locked && inside(mouseX, mouseY, leftPos + 100, topPos + 3, 84, 11) && menu.clientCapacity >= 270) {
+            if (!locked && inside(mouseX, mouseY, leftPos + 260, topPos + 3, 82, 11) && menu.clientCapacity >= 270) {
                 graphics.renderTooltip(font, Component.literal(((menu.clientCapacity - 270) / 27) + " upgrades installed"), mouseX, mouseY);
             }
             int tab = tabAt(mouseX, mouseY);
@@ -276,13 +287,26 @@ public final class TerminalClient {
         @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
             graphics.drawString(font, storagePage() ? MODES[mode] : craftingPage ? "Recipe workshop" : "Packing workshop", 21, 6, PANEL_TEXT, false);
             String capacity = menu.clientUsed + " / " + menu.clientCapacity;
-            graphics.drawString(font, capacity, 184 - font.width(capacity), 6, PANEL_TEXT, false);
+            graphics.drawString(font, capacity, 342 - font.width(capacity), 6, PANEL_TEXT, false);
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
             if (packingMode) {
-                graphics.drawString(font, "In   →  Out", 32, 143, PANEL_TEXT, false);
+                graphics.drawString(font, "Pack selection", 207, 37, PANEL_TEXT, false);
+                graphics.drawString(font, "Box", 231, 109, PANEL_TEXT, false);
+                graphics.drawString(font, "→", 265, 109, 0xffdcb77a, false);
+                graphics.drawString(font, "Stored items", 12, 136, PANEL_TEXT, false);
+                graphics.drawString(font, "Shift-click to stage items", 12, 151, PANEL_TEXT, false);
+                graphics.drawString(font, "Place a box in the input.", 12, 163, PANEL_TEXT, false);
+                graphics.drawString(font, "Unpack transfers contents", 12, 175, PANEL_TEXT, false);
+                graphics.drawString(font, "into storage.", 12, 187, PANEL_TEXT, false);
             } else if (craftingPage) {
                 graphics.drawString(font, "Crafting", 212, 44, PANEL_TEXT, false);
                 graphics.drawString(font, "→", 264, 83, 0xffdcb77a, false);
+            } else {
+                graphics.drawString(font, "Storage capacity", 12, 138, PANEL_TEXT, false);
+                graphics.drawString(font, capacity + " slots used", 12, 151, PANEL_TEXT, false);
+                graphics.drawString(font, "Left click: take stack", 12, 177, PANEL_TEXT, false);
+                graphics.drawString(font, "Right click: take half", 12, 189, PANEL_TEXT, false);
+                graphics.drawString(font, "Shift-click: transfer", 12, 201, PANEL_TEXT, false);
             }
 
         }
@@ -293,16 +317,16 @@ public final class TerminalClient {
             graphics.fill(x, y + 3, x + imageWidth, y + imageHeight - 3, 0xff302218);
             graphics.fill(x + 3, y, x + imageWidth - 3, y + imageHeight, 0xff302218);
             graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xffa17a4f);
-            graphics.fillGradient(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, 0xff775637, 0xff473021);
-            graphics.fill(x + 9, y + 12, x + 12, y + 205, 0xffae8956);
+            graphics.fillGradient(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, 0xff917453, 0xff57402b);
+            graphics.fill(x + 7, y + 12, x + 8, y + 217, 0xffae8956);
             int page = packingMode ? 2 : craftingPage ? 1 : 0;
-            int[] starts = {205, 246, 288, 324};
+            int[] starts = {187, 241, 298, 342};
             graphics.fill(x + starts[page], y + 33, x + starts[page + 1], y + 35, 0xffdcb77a);
-            if (storagePage()) for (int i = 0; i < 45; i++) {
-                int px = x + 20 + i % 9 * 18;
-                int py = y + 36 + i / 9 * 18;
+            if (stockPage()) for (int i = 0; i < stockColumns() * 5; i++) {
+                int px = x + 12 + i % stockColumns() * 18;
+                int py = y + 38 + i / stockColumns() * 18;
                 slot(graphics, px, py);
-                int index = scroll * 9 + i;
+                int index = scroll * stockColumns() + i;
                 if (menu.clientLocked || index >= visible.size()) continue;
                 Row row = visible.get(index).row();
                 if (inside(mouseX, mouseY, px, py, 18, 18)) graphics.fill(px + 1, py + 1, px + 17, py + 17, 0x70ffffff);
@@ -313,17 +337,23 @@ public final class TerminalClient {
             for (var entry : menu.slots) {
                 if (entry.isActive()) slot(graphics, x + entry.x - 1, y + entry.y - 1);
             }
+            if (stockPage()) {
+                int sx = scrollX();
+                graphics.fill(x + sx, y + 38, x + sx + 8, y + 128, 0xff3d291b);
+                int thumb = maxScroll() == 0 ? 0 : 75 * scroll / maxScroll();
+                graphics.fill(x + sx + 1, y + 39 + thumb, x + sx + 7, y + 52 + thumb, 0xffb7a176);
+            }
             if (storagePage()) {
-            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff3d291b);
-            int thumb = maxScroll() == 0 ? 0 : 75 * scroll / maxScroll();
-            graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffb7a176);
+                graphics.fill(x + 12, y + 164, x + 166, y + 171, 0xff372719);
+                int progress = menu.clientCapacity == 0 ? 0 : (int)(152L * menu.clientUsed / menu.clientCapacity);
+                graphics.fill(x + 13, y + 165, x + 13 + progress, y + 170, 0xffd2a46d);
             }
             if (menu.clientLocked || pinOpen) {
                 graphics.fill(x + 42, y + 51, x + 160, y + 120, 0xff393939);
                 graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xff65472f);
                 graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, PANEL_TEXT);
             }
-            if (storagePage() && mode != 0 && !menu.clientLocked) {
+            if (stockPage() && mode != 0 && !menu.clientLocked) {
                 for (int pos = 0; pos < 6; pos++) {
                     int tab = tabPage * 6 + pos;
                     if (tab > categories.size()) break;
@@ -348,20 +378,20 @@ public final class TerminalClient {
             int x = leftPos;
             int y = topPos;
             int modeIcon = 0xffe6e3d5;
-            if (storagePage() && !menu.clientLocked && !pinOpen) for (int col = 0; col < 3; col++) {
+            if (stockPage() && !menu.clientLocked && !pinOpen) for (int col = 0; col < 3; col++) {
                 for (int row = 0; row < 2; row++) {
-                    int px = x + 153 + col * 4;
+                    int px = x + 145 + col * 4;
                     int py = y + 21 + row * 4;
                     graphics.fill(px, py, px + 3, py + 3, modeIcon);
                 }
             }
 
             int lock = (menu.clientLocked || menu.clientPinSet) ? 0xffe0b35d : 0xffc7c7c7;
-            graphics.fill(x + 192, y + 19, x + 197, y + 21, lock);
-            graphics.fill(x + 191, y + 20, x + 193, y + 24, lock);
-            graphics.fill(x + 196, y + 20, x + 198, y + 24, lock);
-            graphics.fill(x + 190, y + 23, x + 199, y + 30, lock);
-            graphics.fill(x + 194, y + 25, x + 195, y + 28, 0xff343434);
+            graphics.fill(x + 169, y + 19, x + 174, y + 21, lock);
+            graphics.fill(x + 168, y + 20, x + 170, y + 24, lock);
+            graphics.fill(x + 173, y + 20, x + 175, y + 24, lock);
+            graphics.fill(x + 167, y + 23, x + 176, y + 30, lock);
+            graphics.fill(x + 171, y + 25, x + 172, y + 28, 0xff343434);
         }
 
         private void drawAmount(GuiGraphics graphics, String amount, int right, int y) {
@@ -384,7 +414,7 @@ public final class TerminalClient {
         private static void slot(GuiGraphics graphics, int x, int y) {
             graphics.fill(x, y, x + 18, y + 18, 0xffb78d59);
             graphics.fill(x, y, x + 17, y + 17, 0xff39281c);
-            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff6e4c31);
+            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff5b4431);
         }
 
         private static boolean inside(double x, double y, int left, int top, int width, int height) {
@@ -392,14 +422,14 @@ public final class TerminalClient {
         }
 
         private int tabAt(double x, double y) {
-            if (!storagePage() || mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
+            if (!stockPage() || mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
             int tab = tabPage * 6 + ((int) x - leftPos - 7) / 27;
             return tab <= categories.size() ? tab : -1;
         }
 
         private Indexed entry(double mouseX, double mouseY) {
-            if (!storagePage() || !inside(mouseX, mouseY, leftPos + 20, topPos + 36, 162, 90)) return null;
-            int index = ((int) mouseX - leftPos - 20) / 18 + (((int) mouseY - topPos - 36) / 18 + scroll) * 9;
+            if (!stockPage() || !inside(mouseX, mouseY, leftPos + 12, topPos + 38, stockWidth(), 90)) return null;
+            int index = ((int) mouseX - leftPos - 12) / 18 + (((int) mouseY - topPos - 38) / 18 + scroll) * stockColumns();
             return index < visible.size() ? visible.get(index) : null;
         }
 
@@ -407,7 +437,7 @@ public final class TerminalClient {
             if (menu.clientLocked || pinOpen) {
                 if (pin.mouseClicked(x, y, button)) { setFocused(pin); return true; }
                 if (submitPin.mouseClicked(x, y, button) || clearPin.mouseClicked(x, y, button)) return true;
-                if (pinOpen && !menu.clientLocked && inside(x, y, leftPos + 186, topPos + 16, 16, 17)) {
+                if (pinOpen && !menu.clientLocked && inside(x, y, leftPos + 163, topPos + 16, 16, 17)) {
                     pinOpen = false;
                     setFocused(null);
                 }
@@ -418,7 +448,7 @@ public final class TerminalClient {
                 return true;
             }
             if (overBook(x, y)) return true;
-            if (storagePage() && mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
+            if (stockPage() && mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
                 if (x < leftPos + 185) tabPage = Math.max(0, tabPage - 1);
                 else tabPage = Math.min(categories.size() / 6, tabPage + 1);
                 return true;
@@ -430,13 +460,13 @@ public final class TerminalClient {
                 refresh();
                 return true;
             }
-            if (storagePage() && (button == 0 || button == 1) && inside(x, y, leftPos + 20, topPos + 36, 162, 90)) {
+            if (stockPage() && (button == 0 || button == 1) && inside(x, y, leftPos + 12, topPos + 38, stockWidth(), 90)) {
                 Indexed entry = entry(x, y);
                 if (!menu.getCarried().isEmpty()) send(DEPOSIT, 0);
-                else if (entry != null) send(hasShiftDown() ? TAKE_INVENTORY : button == 1 ? TAKE_HALF : TAKE, entry.index());
+                else if (entry != null) send(hasShiftDown() ? (packingMode ? TAKE_PACK : TAKE_INVENTORY) : button == 1 ? TAKE_HALF : TAKE, entry.index());
                 return true;
             }
-            if (storagePage() && inside(x, y, leftPos + 185, topPos + 36, 9, 90)) {
+            if (stockPage() && inside(x, y, leftPos + scrollX(), topPos + 38, 8, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), (int) Math.round((y - topPos - 42) * maxScroll() / 75)));
                 return true;
             }
@@ -445,7 +475,7 @@ public final class TerminalClient {
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
             if (overBook(x, y)) return true;
-            if (storagePage() && !menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, 90)) {
+            if (stockPage() && !menu.clientLocked && inside(x, y, leftPos + 12, topPos + 38, stockWidth() + 11, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(amount)));
                 return true;
             }
@@ -457,7 +487,7 @@ public final class TerminalClient {
                 if (key == 257 || key == 335) { sendPin(false); return true; }
                 if (key != 256) return pin.keyPressed(key, scan, modifiers) || pin.canConsumeInput();
             }
-            if (storagePage() && search.isFocused() && key != 256 && (search.keyPressed(key, scan, modifiers) || search.canConsumeInput())) return true;
+            if (stockPage() && search.isFocused() && key != 256 && (search.keyPressed(key, scan, modifiers) || search.canConsumeInput())) return true;
             if (key == 256 && pinOpen && !menu.clientLocked) {
                 pinOpen = false;
                 setFocused(null);

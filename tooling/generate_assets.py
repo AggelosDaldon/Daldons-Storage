@@ -305,7 +305,7 @@ def main():
     write(ASSETS / "lang/en_us.json", english)
 
     screen = json.loads((MODEL_SOURCE / "compact_geometry.json").read_text())["elements"][-1]
-    screen["from"], screen["to"] = [4, 3, 7], [12, 12, 8]
+    screen["from"], screen["to"] = [2, 3, 14], [14, 12, 16]
     screen.pop("name", None)
     png(ASSETS / "textures/block/terminal.png",
         Image.open(MODEL_SOURCE / "spruce_storage_crate.png").convert("RGB"))
