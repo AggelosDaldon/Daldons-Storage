@@ -23,6 +23,6 @@ jobs:
       - run: bash gradlew runGameTestServer --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: Daldons-Storage-0.5.6
+          name: Daldons-Storage-0.6.0
           path: build/libs/*.jar
           if-no-files-found: error

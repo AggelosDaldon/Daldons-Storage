@@ -30,9 +30,13 @@ public final class Storage {
     private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
     static final RegistryObject<TerminalBlock> TERMINAL = BLOCKS.register("terminal", TerminalBlock::new);
     static final RegistryObject<Item> TERMINAL_ITEM = ITEMS.register("terminal", () -> new BlockItem(TERMINAL.get(), new Item.Properties()));
+    static final RegistryObject<TerminalBlock> ENDER_TERMINAL = BLOCKS.register("ender_terminal", TerminalBlock::new);
+    static final RegistryObject<Item> ENDER_TERMINAL_ITEM = ITEMS.register("ender_terminal", () -> new BlockItem(ENDER_TERMINAL.get(), new Item.Properties()));
+    static final RegistryObject<Item> ENDER_UPGRADE = ITEMS.register("ender_upgrade", () -> new Item(new Item.Properties()));
+    static final RegistryObject<Item> TRANSFER = ITEMS.register("transfer_tool", () -> new Item(new Item.Properties().stacksTo(1)));
     static final RegistryObject<Item> CONNECTOR = ITEMS.register("connector", () -> new Item(new Item.Properties().stacksTo(1)));
     static final RegistryObject<BlockEntityType<TerminalBlock.Endpoint>> TERMINAL_ENTITY = ENTITIES.register("endpoint",
-        () -> BlockEntityType.Builder.of(TerminalBlock.Endpoint::new, TERMINAL.get()).build(null));
+        () -> BlockEntityType.Builder.of(TerminalBlock.Endpoint::new, TERMINAL.get(), ENDER_TERMINAL.get()).build(null));
 
     static final RegistryObject<ContainerBlock> BLOCK = BLOCKS.register("container", ContainerBlock::new);
     static final java.util.List<RegistryObject<CrateKit>> KITS = java.util.stream.IntStream.range(0, CrateKit.WOODS.size())
@@ -46,7 +50,7 @@ public final class Storage {
         () -> IForgeMenuType.create((id, inventory, data) -> new TerminalMenu(id, inventory, null)));
     static final RegistryObject<CreativeModeTab> TAB = TABS.register("storage", () -> CreativeModeTab.builder()
         .title(Component.translatable("itemGroup.daldon_storage")).icon(() -> new ItemStack(KITS.get(0).get()))
-        .displayItems((params, output) -> { KITS.forEach(kit -> output.accept(kit.get())); output.accept(UPGRADE.get()); output.accept(TERMINAL_ITEM.get()); output.accept(CONNECTOR.get()); }).build());
+        .displayItems((params, output) -> { KITS.forEach(kit -> output.accept(kit.get())); output.accept(UPGRADE.get()); output.accept(TERMINAL_ITEM.get()); output.accept(CONNECTOR.get()); output.accept(ENDER_UPGRADE.get()); output.accept(ENDER_TERMINAL_ITEM.get()); output.accept(TRANSFER.get()); }).build());
 
     public Storage() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();

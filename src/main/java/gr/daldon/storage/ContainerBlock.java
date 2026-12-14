@@ -112,12 +112,21 @@ final class ContainerBlock extends Block implements EntityBlock {
         boolean upgrade = front && (part == 4 || part >= FIRST_PART && part < FIRST_PART + 6 || part >= COMPACT_PART && part < COMPACT_PART + 4)
             && held.is(Storage.UPGRADE.get());
         boolean connector = held.is(Storage.CONNECTOR.get());
+        boolean ender = held.is(Storage.ENDER_UPGRADE.get());
+        boolean transfer = held.is(Storage.TRANSFER.get());
         boolean painting = held.getItem() instanceof DyeItem || held.is(Items.WATER_BUCKET) && player.isShiftKeyDown();
-        if (!monitor && !upgrade && !connector && !painting) return InteractionResult.PASS;
+        if (!monitor && !upgrade && !connector && !painting && !ender && !transfer) return InteractionResult.PASS;
         BlockPos anchor = anchor(pos, state);
         if (player instanceof ServerPlayer serverPlayer && level.hasChunkAt(anchor)
             && level.getBlockEntity(anchor) instanceof Vault vault) {
-            if (connector || upgrade || painting) {
+            if (transfer) {
+                TransferTool.use(serverPlayer, vault, held);
+            } else if (ender) {
+                if (EnderDirectory.get(serverPlayer.server).install(serverPlayer, vault)) {
+                    if (!player.getAbilities().instabuild) held.shrink(1);
+                    player.displayClientMessage(Component.literal("Ender storage activated."), true);
+                } else player.displayClientMessage(Component.literal("Only one active Ender crate per owner. Ownership required."), true);
+            } else if (connector || upgrade || painting) {
                 if (!vault.lock.isOwner(serverPlayer)) {
                     player.displayClientMessage(Component.translatable("message.daldon_storage.owner"), true);
                 } else if (connector) {
@@ -189,12 +198,15 @@ final class ContainerBlock extends Block implements EntityBlock {
             Direction facing = state.getValue(FACING);
             if (level.hasChunkAt(anchor) && level.getBlockEntity(anchor) instanceof Vault vault && !vault.disassembling) {
                 vault.disassembling = true;
+                if (vault.ender && level instanceof net.minecraft.server.level.ServerLevel serverLevel)
+                    EnderDirectory.get(serverLevel.getServer()).remove(vault);
                 ItemStack packed = new ItemStack(Storage.KITS.get(state.getValue(WOOD)).get());
                 if (state.getValue(PAINT) != 0) packed.getOrCreateTag().putInt("Paint", state.getValue(PAINT));
                 if (level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
                     popResource(level, pos, packed);
                     for (Vault.Entry entry : vault.entries()) dropStacks(level, pos, entry.item(), entry.count());
                     dropStacks(level, pos, new ItemStack(Storage.UPGRADE.get()), vault.upgradeCount());
+                    if (vault.ender) popResource(level, pos, new ItemStack(Storage.ENDER_UPGRADE.get()));
                 }
                 for (int i = firstPart(state.getValue(PART)); i < endPart(state.getValue(PART)); i++) {
                     BlockPos other = partPos(anchor, facing, i);

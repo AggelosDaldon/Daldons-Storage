@@ -31,6 +31,7 @@ final class Vault extends BlockEntity {
     private LazyOptional<IItemHandler> automation = LazyOptional.of(() -> new VaultItemHandler(this));
     long revision;
     boolean disassembling;
+    boolean ender;
 
     Vault(BlockPos pos, BlockState state) { super(Storage.ENTITY.get(), pos, state); }
 
@@ -130,6 +131,24 @@ final class Vault extends BlockEntity {
         changed();
     }
 
+    long transferTo(Vault target) {
+        if (target == this || disassembling || target.disassembling || isRemoved() || target.isRemoved()) return 0;
+        long moved = 0;
+        for (Entry entry : List.copyOf(entries.values())) {
+            long remaining = entry.count();
+            while (remaining > 0) {
+                int request = (int)Math.min(Integer.MAX_VALUE, remaining);
+                int accepted = target.insert(entry.item(), request);
+                if (accepted == 0) break;
+                extract(entry.item(), accepted);
+                moved += accepted;
+                remaining -= accepted;
+                if (accepted < request) break;
+            }
+        }
+        return moved;
+    }
+
     private void changed() {
         revision++;
         setChanged();
@@ -137,6 +156,7 @@ final class Vault extends BlockEntity {
 
     @Override protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
+        tag.putBoolean("Ender", ender);
         tag.putInt("Upgrades", upgrades);
         tag.putUUID("Identity", identity);
         tag.put("Lock", lock.save());
@@ -154,6 +174,7 @@ final class Vault extends BlockEntity {
         super.load(tag);
         if (tag.hasUUID("Identity")) identity = tag.getUUID("Identity");
         lock.load(tag.getCompound("Lock"));
+        ender = tag.getBoolean("Ender");
         upgrades = Math.max(0, Math.min((Integer.MAX_VALUE - 270) / 27, tag.getInt("Upgrades")));
         used = 0;
         entries.clear();

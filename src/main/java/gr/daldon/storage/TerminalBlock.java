@@ -111,7 +111,8 @@ final class TerminalBlock extends BaseEntityBlock {
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.sidedSuccess(level.isClientSide);
         if (!(level.getBlockEntity(pos) instanceof Endpoint endpoint)) return InteractionResult.PASS;
         var held = player.getItemInHand(hand);
-        if (held.is(Storage.CONNECTOR.get())) {
+        boolean ender = state.is(Storage.ENDER_TERMINAL.get());
+        if (!ender && held.is(Storage.CONNECTOR.get())) {
             if (!endpoint.lock.isOwner(serverPlayer)) {
                 player.displayClientMessage(Component.translatable("message.daldon_storage.owner"), true);
             } else {
@@ -128,7 +129,8 @@ final class TerminalBlock extends BaseEntityBlock {
             }
             return InteractionResult.CONSUME;
         }
-        Vault vault = endpoint.link == null ? null : endpoint.link.resolve(serverPlayer.server);
+        Vault vault = ender ? EnderDirectory.get(serverPlayer.server).resolve(serverPlayer)
+            : endpoint.link == null ? null : endpoint.link.resolve(serverPlayer.server);
         if (vault == null) {
             player.displayClientMessage(Component.translatable("message.daldon_storage.no_signal"), true);
             return InteractionResult.CONSUME;
@@ -136,7 +138,7 @@ final class TerminalBlock extends BaseEntityBlock {
         renew(vault);
         NetworkHooks.openScreen(serverPlayer, new SimpleMenuProvider(
             (id, inventory, p) -> new TerminalMenu(id, inventory, vault, endpoint),
-            Component.translatable("block.daldon_storage.terminal")), buf -> {});
+            Component.translatable(ender ? "block.daldon_storage.ender_terminal" : "block.daldon_storage.terminal")), buf -> {});
         return InteractionResult.CONSUME;
     }
 

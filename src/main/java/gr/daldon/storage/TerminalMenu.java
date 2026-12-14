@@ -197,7 +197,8 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         if (vault.isRemoved() || vault.disassembling || !vault.getLevel().hasChunkAt(pos)
             || vault.getLevel().getBlockEntity(pos) != vault) return false;
         if (endpoint != null) {
-            return !endpoint.isRemoved() && endpoint.linkRevision == linkRevision && player.level() == endpoint.getLevel()
+            return (!enderEndpoint() || player instanceof ServerPlayer server && vault.ender && vault.lock.isOwner(server))
+                && !endpoint.isRemoved() && endpoint.linkRevision == linkRevision && player.level() == endpoint.getLevel()
                 && player.distanceToSqr(endpoint.getBlockPos().getCenter()) <= 64;
         }
         return player.level() == vault.getLevel() && player.distanceToSqr(pos.getCenter()) <= 81;
@@ -205,7 +206,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
 
     private boolean locked(ServerPlayer player) {
         return vault.lock.isSet() && !vault.lock.isOwner(player) && vaultAuthorization != vault.lock.revision()
-            || endpoint != null && endpoint.lock.isSet() && !endpoint.lock.isOwner(player)
+            || endpoint != null && !enderEndpoint() && endpoint.lock.isSet() && !endpoint.lock.isOwner(player)
                 && endpointAuthorization != endpoint.lock.revision();
     }
 
@@ -239,7 +240,11 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
             }, Component.translatable(endpoint == null ? "menu.daldon_storage.crate" : "block.daldon_storage.terminal")), buf -> {});
     }
 
-    private PinLock settings() { return endpoint == null ? vault.lock : endpoint.lock; }
+    private boolean enderEndpoint() {
+        return endpoint != null && endpoint.getBlockState().is(Storage.ENDER_TERMINAL.get());
+    }
+
+    private PinLock settings() { return endpoint == null || enderEndpoint() ? vault.lock : endpoint.lock; }
 
     private void updatePin(ServerPlayer player, Action action) {
         int pin = action.row();
@@ -256,7 +261,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         } else if (settings().isOwner(player)) {
             if (action.kind() == CLEAR_PIN) settings().clear();
             else settings().set(pin);
-            if (endpoint == null) vault.setChanged();
+            if (endpoint == null || enderEndpoint()) vault.setChanged();
             else endpoint.setChanged();
         }
     }

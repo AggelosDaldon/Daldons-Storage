@@ -302,6 +302,9 @@ def main():
         english[f"item.{MOD}.{name}"] = f"{wood_type.replace('_', ' ').title()} Storage Crate"
         recipe(name, ["PPP", "PCP", "PPP"], {"P": f"minecraft:{wood_type}_planks", "C": "minecraft:barrel"})
     write(ASSETS / "blockstates/container.json", {"variants": variants})
+    english.update({"block.daldon_storage.ender_terminal": "Ender Terminal",
+                    "item.daldon_storage.ender_upgrade": "Ender Upgrade",
+                    "item.daldon_storage.transfer_tool": "Storage Transfer Tool"})
     write(ASSETS / "lang/en_us.json", english)
 
     screen = json.loads((MODEL_SOURCE / "compact_geometry.json").read_text())["elements"][-1]
@@ -319,6 +322,30 @@ def main():
     write(ASSETS / "models/item/terminal.json", {"parent": "minecraft:block/block",
           "textures": {"crate": f"{MOD}:block/terminal", "particle": f"{MOD}:block/terminal"},
           "elements": [item_screen]})
+    dark = Image.open(MODEL_SOURCE / "spruce_storage_crate.png").convert("RGB")
+    dark = Image.merge("RGB", tuple(channel.point(lambda v: int(v * factor)) for channel, factor in zip(dark.split(), (.53, .42, .65))))
+    png(ASSETS / "textures/block/ender_terminal.png", dark)
+    for folder in ("block", "item"):
+        model = json.loads((ASSETS / f"models/{folder}/terminal.json").read_text())
+        model["textures"] = {"crate": f"{MOD}:block/ender_terminal", "particle": f"{MOD}:block/ender_terminal"}
+        write(ASSETS / f"models/{folder}/ender_terminal.json", model)
+    write(ASSETS / "blockstates/ender_terminal.json", {"variants": {
+        f"facing={facing}": {"model": f"{MOD}:block/ender_terminal", **({"y": angle} if angle else {})}
+        for facing, angle in DIRECTIONS.items()}})
+    for name in ("ender_upgrade", "transfer_tool"):
+        image = icon(rgb("785636"), "connector" if name == "transfer_tool" else "upgrade")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((6, 6, 10, 10), fill="#254e4a" if name == "ender_upgrade" else "#b1b8c2", outline="#252332")
+        draw.point((7, 7), fill="#84c9a9" if name == "ender_upgrade" else "#eeeeee")
+        png(ASSETS / f"textures/item/{name}.png", image)
+        write(ASSETS / f"models/item/{name}.json", {"parent": "minecraft:item/generated", "textures": {"layer0": f"{MOD}:item/{name}"}})
+    recipe("ender_upgrade", [" P ", "PCP", " P "], {"P": "#minecraft:planks", "C": "minecraft:ender_pearl"})
+    for name, ingredients in (("ender_terminal", [f"{MOD}:terminal", "minecraft:ender_pearl"]),
+                              ("transfer_tool", [f"{MOD}:connector", "minecraft:iron_ingot"])):
+        write(DATA / f"recipes/{name}.json", {"type": "minecraft:crafting_shapeless", "category": "misc",
+              "ingredients": [{"item": item} for item in ingredients], "result": {"item": f"{MOD}:{name}"}})
+    write(DATA / "loot_tables/blocks/ender_terminal.json", {"type": "minecraft:block", "pools": [{"rolls": 1,
+          "entries": [{"type": "minecraft:item", "name": f"{MOD}:ender_terminal"}]}]})
     for name in ("storage_upgrade", "connector"):
         png(ASSETS / f"textures/item/{name}.png", icon(rgb("785636"), name))
         write(ASSETS / f"models/item/{name}.json",
@@ -329,7 +356,7 @@ def main():
     recipe("connector", [" CR", " SC"], {"C": "minecraft:copper_ingot", "R": "minecraft:redstone", "S": "minecraft:stick"})
     write(DATA / "loot_tables/blocks/terminal.json", {"type": "minecraft:block", "pools": [{"rolls": 1,
           "entries": [{"type": "minecraft:item", "name": f"{MOD}:terminal"}]}]})
-    write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json", {"replace": False, "values": [f"{MOD}:container", f"{MOD}:terminal"]})
+    write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json", {"replace": False, "values": [f"{MOD}:container", f"{MOD}:terminal", f"{MOD}:ender_terminal"]})
 
 
 if __name__ == "__main__":
