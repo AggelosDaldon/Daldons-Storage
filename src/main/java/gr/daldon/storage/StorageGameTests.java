@@ -121,6 +121,62 @@ public final class StorageGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void cardboardRegistryCapacities(GameTestHelper test) {
+        String ns = "daldons_cardboard_boxes";
+        test.assertTrue(Packing.cardboardSlots(new net.minecraft.resources.ResourceLocation(ns, "crate")) == 108,
+            "Uncolored crate has 108 slots");
+        test.assertTrue(Packing.cardboardSlots(new net.minecraft.resources.ResourceLocation(ns, "cardboard_box")) == 27,
+            "Uncolored cardboard box retains 27 slots");
+        for (DyeColor color : DyeColor.values()) {
+            test.assertTrue(Packing.cardboardSlots(new net.minecraft.resources.ResourceLocation(ns, color.getName() + "_crate")) == 108,
+                "All colored crates recognized");
+            test.assertTrue(Packing.cardboardSlots(new net.minecraft.resources.ResourceLocation(ns, color.getName() + "_cardboard_box")) == 27,
+                "All colored cardboard boxes recognized");
+        }
+        test.assertTrue(Packing.cardboardSlots(new net.minecraft.resources.ResourceLocation("minecraft", "crate")) == 0,
+            "Unrelated mod IDs are not mistaken for this format");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void installedCrateRoundTrip(GameTestHelper test) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("daldons_cardboard_boxes")) {
+            test.succeed();
+            return;
+        }
+        var registry = net.minecraftforge.registries.ForgeRegistries.ITEMS;
+        var item = registry.getValue(new net.minecraft.resources.ResourceLocation("daldons_cardboard_boxes", "blue_crate"));
+        test.assertTrue(item instanceof BlockItem, "Colored crate exists");
+        ItemStack crate = new ItemStack(item);
+        test.assertTrue(Packing.acceptsBox(crate) && Packing.boxSlots(crate) == 108, "Crate accepted with full capacity");
+        SimpleContainer slots = new SimpleContainer(Packing.OUTPUT + 1);
+        slots.setItem(Packing.INPUT, crate);
+        for (int i = 0; i < 108; i++) slots.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        var packed = Packing.plan(slots);
+        test.assertTrue(packed != null && packed.moved().stream().mapToInt(Integer::intValue).sum() == 6912,
+            "All 108 stacks packed in one operation");
+        var contents = NonNullList.withSize(108, ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(BlockItem.getBlockEntityData(packed.box()), contents);
+        test.assertTrue(contents.get(107).getCount() == 64, "Last slot survives serialization");
+        var world = test.getLevel();
+        BlockPos target = test.absolutePos(new BlockPos(4, 2, 4));
+        Block block = ((BlockItem)item).getBlock();
+        var state = block.defaultBlockState();
+        world.setBlock(target, state, Block.UPDATE_ALL);
+        block.setPlacedBy(world, target, state, null, packed.box());
+        test.assertTrue(world.getBlockEntity(target) instanceof Container inv
+            && inv.getContainerSize() == 108 && inv.getItem(107).getCount() == 64,
+            "Placed crate restores all slots");
+        Vault vault = vault(test);
+        ItemStack unpacked = Packing.unpack(packed.box(), vault);
+        test.assertTrue(!unpacked.isEmpty() && vault.entries().stream().mapToLong(Vault.Entry::count).sum() == 6912,
+            "Unpack transfers all 108 stacks");
+        ContainerHelper.loadAllItems(BlockItem.getBlockEntityData(unpacked), contents = NonNullList.withSize(108, ItemStack.EMPTY));
+        test.assertTrue(contents.stream().allMatch(ItemStack::isEmpty), "Unpacked crate is empty");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void installedCardboardBoxRoundTrip(GameTestHelper test) {
         if (!net.minecraftforge.fml.ModList.get().isLoaded("daldons_cardboard_boxes")) {
             test.succeed();

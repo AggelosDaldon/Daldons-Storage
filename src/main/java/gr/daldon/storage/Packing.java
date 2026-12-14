@@ -24,7 +24,9 @@ final class Packing {
 
     static int boxSlots(ItemStack stack) {
         if (stack.isEmpty()) return DEFAULT_SLOTS;
-        if (isShulker(stack) || isCardboard(stack)) return 27;
+        if (isShulker(stack)) return 27;
+        int cardboardSlots = cardboardSlots(stack);
+        if (cardboardSlots > 0) return cardboardSlots;
         var handler = stack.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
         return handler == null ? 0 : Math.max(0, handler.getSlots());
     }
@@ -42,15 +44,24 @@ final class Packing {
         return stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock;
     }
 
-    private static boolean isCardboard(ItemStack stack) {
-        if (!(stack.getItem() instanceof BlockItem)) return false;
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (id == null || !CARDBOARD_NAMESPACE.equals(id.getNamespace())) return false;
-        if ("cardboard_box".equals(id.getPath())) return true;
+    private static boolean isCardboard(ItemStack stack) { return cardboardSlots(stack) > 0; }
+
+    private static int cardboardSlots(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem)) return 0;
+        return cardboardSlots(ForgeRegistries.ITEMS.getKey(stack.getItem()));
+    }
+
+    // Matches the Cardboard Boxes registry and its 27/108-slot BlockEntity formats.
+    static int cardboardSlots(ResourceLocation id) {
+        if (id == null || !CARDBOARD_NAMESPACE.equals(id.getNamespace())) return 0;
+        String path = id.getPath();
+        if ("cardboard_box".equals(path)) return 27;
+        if ("crate".equals(path)) return 108;
         for (DyeColor color : DyeColor.values()) {
-            if ((color.getName() + "_cardboard_box").equals(id.getPath())) return true;
+            if ((color.getName() + "_cardboard_box").equals(path)) return 27;
+            if ((color.getName() + "_crate").equals(path)) return 108;
         }
-        return false;
+        return 0;
     }
 
     static Result plan(SimpleContainer packing) {
@@ -64,7 +75,7 @@ final class Packing {
                 ? ForgeRegistries.BLOCK_ENTITY_TYPES.getValue(new ResourceLocation(CARDBOARD_NAMESPACE, "cardboard_box"))
                 : BlockEntityType.SHULKER_BOX;
             if (type == null) return null;
-            var slots = NonNullList.withSize(27, ItemStack.EMPTY);
+            var slots = NonNullList.withSize(boxSlots(box), ItemStack.EMPTY);
             CompoundTag tag = BlockItem.getBlockEntityData(box);
             if (tag == null) tag = new CompoundTag();
             else tag = tag.copy();
@@ -122,7 +133,7 @@ final class Packing {
         CompoundTag tag = BlockItem.getBlockEntityData(box);
         if (type == null || tag == null || tag.contains("LootTable")) return ItemStack.EMPTY;
         tag = tag.copy();
-        var contents = NonNullList.withSize(27, ItemStack.EMPTY);
+        var contents = NonNullList.withSize(boxSlots(box), ItemStack.EMPTY);
         ContainerHelper.loadAllItems(tag, contents);
         boolean moved = false;
         for (ItemStack stack : contents) {
