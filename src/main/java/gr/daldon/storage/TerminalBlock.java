@@ -76,8 +76,14 @@ final class TerminalBlock extends BaseEntityBlock {
     }
 
     TerminalBlock() {
-        super(BlockBehaviour.Properties.copy(Blocks.BARREL).strength(2, 1200).pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
+        super(BlockBehaviour.Properties.copy(Blocks.BARREL).noOcclusion().strength(2, 1200).pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
         registerDefaultState(stateDefinition.any().setValue(ContainerBlock.FACING, Direction.NORTH));
+    }
+
+    @Override public net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
+            net.minecraft.world.phys.shapes.CollisionContext context) {
+        return state.getValue(ContainerBlock.FACING).getAxis() == Direction.Axis.X
+            ? Block.box(7, 3, 4, 8, 12, 12) : Block.box(4, 3, 7, 12, 12, 8);
     }
 
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new Endpoint(pos, state); }

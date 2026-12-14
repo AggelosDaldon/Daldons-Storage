@@ -171,12 +171,13 @@ def slice_face(element, face, low, high):
     return {**original, "uv": uv}
 
 
-def crate_geometry():
-    model = json.loads((MODEL_SOURCE / "geometry.json").read_text())
-    for cell in range(18):
+def crate_geometry(compact=False):
+    model = json.loads((MODEL_SOURCE / ("compact_geometry.json" if compact else "geometry.json")).read_text())
+    columns, first = (2, 26) if compact else (3, 8)
+    for cell in range(columns * 6):
         # The ZIP's origin is the center of the footprint. In-game part IDs run
         # from front left to back right, as seen by a player facing the monitor.
-        start = (16 - 16 * (cell % 3), 16 * (cell // 3 % 2), 16 * (cell // 6) - 16)
+        start = (16 * (columns - 2) - 16 * (cell % columns), 16 * (cell // columns % 2), 16 * (cell // (columns * 2)) - 16)
         elements = []
         for element in model["elements"]:
             low = [max(cell_min, limit) for cell_min, limit in zip(start, element["from"])]
@@ -189,7 +190,7 @@ def crate_geometry():
                 elements.append({"from": [p - origin for p, origin in zip(low, start)],
                                  "to": [p - origin for p, origin in zip(high, start)],
                                  "faces": faces})
-        write(ASSETS / f"models/block/crate_geometry_{cell + 8}.json",
+        write(ASSETS / f"models/block/crate_geometry_{cell + first}.json",
               {"ambientocclusion": model["ambientocclusion"], "elements": elements})
 
     mask = Image.new("L", (128, 128), 255)
@@ -216,7 +217,7 @@ def detailed_crate(wood_index, paint, base_texture, paint_mask):
                                            for channel in dye))
         image = Image.composite(brushed, base_texture, paint_mask)
     png(ASSETS / f"textures/block/{name}.png", image)
-    for part in range(8, 26):
+    for part in range(8, 38):
         write(ASSETS / f"models/block/{name}_{part}.json",
               {"parent": f"{MOD}:block/crate_geometry_{part}", "textures": {"crate": texture, "particle": texture}})
 
@@ -266,7 +267,7 @@ def main():
     english = {"itemGroup.daldon_storage": "Daldon's Storage", "menu.daldon_storage.crate": "Storage Crate",
                "block.daldon_storage.terminal": "Storage Terminal", "item.daldon_storage.connector": "Signal Connector",
                "item.daldon_storage.storage_upgrade": "Storage Upgrade",
-               "message.daldon_storage.clearance": "Clear a 3 × 3 × 2 space for the crate.",
+               "message.daldon_storage.clearance": "Clear a 2 × 3 × 2 space for the crate.",
                "message.daldon_storage.owner": "Only the owner can do that.",
                "message.daldon_storage.upgraded": "Storage upgraded to %s slots.",
                "message.daldon_storage.signal_taken": "Signal captured.",
@@ -275,6 +276,7 @@ def main():
                "message.daldon_storage.pin_required": "Enter the PIN for this lock.",
                "message.daldon_storage.pack_failed": "Add selected items and a box with room. Empty the output first."}
     paint_mask = crate_geometry()
+    crate_geometry(compact=True)
     for wood_index, wood_type in enumerate(WOODS):
         base_texture = Image.open(MODEL_SOURCE / f"{wood_type}_storage_crate.png").convert("RGB")
         base = rgb(WOOD_COLORS[wood_index])
@@ -284,7 +286,7 @@ def main():
             color = base if paint == 0 else tuple(int(a * .20 + b * .80) for a, b in zip(base, rgb(DYES[paint - 1])))
             crate(wood_index, paint, color)
             detailed_crate(wood_index, paint, base_texture, paint_mask)
-            for part in range(26):
+            for part in range(38):
                 suffix = "_deep" if part >= 8 else ""
                 for facing, rotation in DIRECTIONS.items():
                     variants[f"facing={facing},paint={paint},part={part},wood={wood_index}"] = {
@@ -302,11 +304,14 @@ def main():
     write(ASSETS / "blockstates/container.json", {"variants": variants})
     write(ASSETS / "lang/en_us.json", english)
 
-    terminal = front(rgb("785636")).crop((16, 0, 32, 16))
-    png(ASSETS / "textures/block/terminal.png", terminal)
-    write(ASSETS / "models/block/terminal.json", {"parent": "minecraft:block/orientable",
-          "textures": {"front": f"{MOD}:block/terminal", "side": "minecraft:block/barrel_side",
-                       "top": "minecraft:block/spruce_planks"}})
+    screen = json.loads((MODEL_SOURCE / "compact_geometry.json").read_text())["elements"][-1]
+    screen["from"], screen["to"] = [4, 3, 7], [12, 12, 8]
+    screen.pop("name", None)
+    png(ASSETS / "textures/block/terminal.png",
+        Image.open(MODEL_SOURCE / "spruce_storage_crate.png").convert("RGB"))
+    write(ASSETS / "models/block/terminal.json", {"ambientocclusion": False,
+          "textures": {"crate": f"{MOD}:block/terminal", "particle": f"{MOD}:block/terminal"},
+          "elements": [screen]})
     write(ASSETS / "blockstates/terminal.json", {"variants": {
         f"facing={facing}": {"model": f"{MOD}:block/terminal", **({"y": angle} if angle else {})}
         for facing, angle in DIRECTIONS.items()}})

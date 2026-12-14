@@ -123,11 +123,11 @@ public final class StorageGameTests {
         BlockPos anchor = target.relative(front.getClockWise());
         Vault vault = (Vault) world.getBlockEntity(anchor);
         test.assertTrue(vault != null && vault.lock.isOwner(player) && state.getValue(ContainerBlock.WOOD) == 1, "Anchor, ownership and wood");
-        for (int i = 0; i < 18; i++) {
-            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 3)
-                .above(i / 3 % 2).relative(front.getOpposite(), i / 6);
-            test.assertTrue(world.getBlockState(part).getValue(ContainerBlock.PART) == 8 + i,
-                "New crate occupies every cell of its 3×3×2 volume");
+        for (int i = 0; i < 12; i++) {
+            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 2)
+                .above(i / 2 % 2).relative(front.getOpposite(), i / 4);
+            test.assertTrue(world.getBlockState(part).getValue(ContainerBlock.PART) == 26 + i,
+                "New crate occupies every cell of its 2×3×2 volume");
         }
         var savedLink = TerminalBlock.Link.read(TerminalBlock.Link.of(vault).save());
         test.assertTrue(savedLink != null && savedLink.resolve(player.server) == vault, "Serialized link resolves original vault");
@@ -135,8 +135,15 @@ public final class StorageGameTests {
         test.assertTrue(world.getBlockEntity(anchor) == vault && !explosion.getToBlow().contains(anchor), "TNT leaves vault intact");
         test.assertTrue(!state.onDestroyedByPlayer(world, target, player, true, state.getFluidState()), "Empty hand cannot break crate");
         test.assertTrue(vault.insert(new ItemStack(Items.APPLE), 100) == 100 && vault.upgrade(), "Crate contains stock and an upgrade");
-        BlockPos rear = anchor.relative(front.getOpposite(), 2).relative(front.getCounterClockWise(), 2).above();
+        BlockPos rear = anchor.relative(front.getOpposite(), 2).relative(front.getCounterClockWise(), 1).above();
         var rearState = world.getBlockState(rear);
+        var handler = world.getBlockEntity(rear).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER).orElseThrow(IllegalStateException::new);
+        int slot = vault.used();
+        test.assertTrue(handler.insertItem(slot, new ItemStack(Items.STICK, 2), true).isEmpty()
+            && vault.used() == slot, "Simulated insertion through non-anchor changes nothing");
+        test.assertTrue(handler.insertItem(slot, new ItemStack(Items.STICK, 2), false).isEmpty()
+            && vault.used() == slot + 1, "Non-anchor accepts automation into shared storage");
+        test.assertTrue(handler.extractItem(slot, 2, false).getCount() == 2, "Automation extracts from shared storage");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
         test.assertTrue(rearState.getDestroySpeed(world, rear) == Blocks.OBSIDIAN.defaultBlockState().getDestroySpeed(world, rear),
             "Crate hardness matches obsidian");
@@ -148,9 +155,9 @@ public final class StorageGameTests {
             "Every stored apple drops near the broken corner");
         test.assertTrue(drops.stream().filter(stack -> stack.is(Storage.KITS.get(1).get())).count() == 1
             && drops.stream().anyMatch(stack -> stack.is(Storage.UPGRADE.get())), "One crate and its upgrade drop separately");
-        for (int i = 0; i < 18; i++) {
-            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 3)
-                .above(i / 3 % 2).relative(front.getOpposite(), i / 6);
+        for (int i = 0; i < 12; i++) {
+            BlockPos part = anchor.relative(front.getCounterClockWise(), i % 2)
+                .above(i / 2 % 2).relative(front.getOpposite(), i / 4);
             test.assertTrue(!world.getBlockState(part).is(Storage.BLOCK.get()), "No orphan part " + i);
         }
         test.assertTrue(savedLink.resolve(player.server) == null, "Breaking invalidates the link");

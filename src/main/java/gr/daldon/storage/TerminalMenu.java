@@ -21,6 +21,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
     private final CraftingContainer grid = new TransientCraftingContainer(this, 3, 3);
     private final ResultContainer result = new ResultContainer();
     private boolean packingMode;
+    boolean showCraftSlots = true; // client presentation only; server retains native recipe placement
     private final Inventory inventory;
     private final Vault vault;
     private final TerminalBlock.Endpoint endpoint;
@@ -52,20 +53,20 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         this.endpoint = endpoint;
         linkRevision = endpoint == null ? 0 : endpoint.linkRevision;
         addSlot(new ResultSlot(inventory.player, grid, result, 0, 274, 79) {
-            @Override public boolean isActive() { return !packingMode && !clientLocked; }
+            @Override public boolean isActive() { return showCraftSlots && !packingMode && !clientLocked; }
             @Override public boolean mayPickup(Player player) { return isActive(); }
         });
         for (int i = 0; i < 9; i++) {
             addSlot(new Slot(grid, i, 212 + (i % 3) * 18, 61 + (i / 3) * 18) {
-                @Override public boolean isActive() { return !packingMode && !clientLocked; }
+                @Override public boolean isActive() { return showCraftSlots && !packingMode && !clientLocked; }
                 @Override public boolean mayPlace(ItemStack stack) { return isActive(); }
                 @Override public boolean mayPickup(Player player) { return isActive(); }
             });
         }
         for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col + row * 9 + 9, 21 + col * 18, 139 + row * 18));
+            for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col + row * 9 + 9, 164 + col * 18, 139 + row * 18));
         }
-        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 21 + col * 18, 197));
+        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 164 + col * 18, 197));
         for (int i = 0; i < Packing.INPUT; i++) {
             addSlot(new PackingSlot(i, 225 + (i % 3) * 18, 49 + (i / 3) * 18));
         }

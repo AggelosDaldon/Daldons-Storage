@@ -37,6 +37,8 @@ public final class Storage {
     static final RegistryObject<ContainerBlock> BLOCK = BLOCKS.register("container", ContainerBlock::new);
     static final java.util.List<RegistryObject<CrateKit>> KITS = java.util.stream.IntStream.range(0, CrateKit.WOODS.size())
         .mapToObj(index -> ITEMS.register(CrateKit.WOODS.get(index) + "_crate", () -> new CrateKit(index))).toList();
+    static final RegistryObject<BlockEntityType<CratePart>> PART_ENTITY = ENTITIES.register("crate_part",
+        () -> BlockEntityType.Builder.of(CratePart::new, BLOCK.get()).build(null));
     static final RegistryObject<Item> UPGRADE = ITEMS.register("storage_upgrade", () -> new Item(new Item.Properties()));
     static final RegistryObject<BlockEntityType<Vault>> ENTITY = ENTITIES.register("vault",
         () -> BlockEntityType.Builder.of(Vault::new, BLOCK.get()).build(null));

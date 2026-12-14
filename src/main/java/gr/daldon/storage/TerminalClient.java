@@ -53,6 +53,8 @@ public final class TerminalClient {
         private static final int PANEL_TEXT = 0xffe6e1d3;
         private final RecipeBookComponent recipeBook = new RecipeBookComponent();
         private boolean packingMode;
+        private boolean craftingPage;
+        private boolean storagePage() { return !packingMode && !craftingPage; }
         private int bookX;
         private int bookY;
         private boolean pinOpen;
@@ -65,9 +67,9 @@ public final class TerminalClient {
 
         Screen(TerminalMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title);
-            imageWidth = 298;
+            imageWidth = 330;
             imageHeight = 218;
-            inventoryLabelX = 21;
+            inventoryLabelX = 164;
             inventoryLabelY = 128;
         }
 
@@ -75,13 +77,12 @@ public final class TerminalClient {
             String query = search == null ? "" : search.getValue();
             super.init();
             topPos = Math.max(22, topPos);
-            boolean dock = width >= imageWidth + 182 && !packingMode
-                && minecraft.player.getRecipeBook().isOpen(menu.getRecipeBookType());
-            if (dock) leftPos = (width - imageWidth - 182) / 2 + 182;
-            bookX = leftPos + (dock ? -151 : 26);
-            bookY = topPos + 34;
+            menu.showCraftSlots = craftingPage;
+            bookX = leftPos + 9;
+            bookY = topPos + 36;
             // Keep the native book open after recipe placement and position it beside our slots.
             recipeBook.init(147 + 2 * (bookX + 86), 166 + 2 * bookY, minecraft, false, menu);
+            if (recipeBook.isVisible() != craftingPage) recipeBook.toggleVisibility();
             search = new EditBox(font, leftPos + 21, topPos + 17, 127, 15, Component.literal("Search"));
             search.setMaxLength(80);
             search.setHint(Component.literal("Search…"));
@@ -97,13 +98,7 @@ public final class TerminalClient {
                 refresh();
             }).bounds(leftPos + 150, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Change view"))).build());
-            addRenderableWidget(Button.builder(Component.empty(), button -> {
-                if (!packingMode && !menu.clientLocked) {
-                    recipeBook.toggleVisibility();
-                    rebuildWidgets();
-                }
-            }).bounds(leftPos + 168, topPos + 16, 16, 17)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Recipe Book"))).build());
+
             addRenderableWidget(Button.builder(Component.empty(), button -> {
                 if (!menu.clientOwner && !menu.clientLocked) return;
                 pinOpen = !pinOpen;
@@ -111,10 +106,12 @@ public final class TerminalClient {
                 if (pinOpen) setFocused(pin);
             }).bounds(leftPos + 186, topPos + 16, 16, 17)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Storage lock"))).build());
-            addRenderableWidget(Button.builder(Component.literal("Crafting"), button -> switchPanel(false))
-                .bounds(leftPos + 207, topPos + 16, 43, 17).build());
-            addRenderableWidget(Button.builder(Component.literal("Packing"), button -> switchPanel(true))
-                .bounds(leftPos + 250, topPos + 16, 42, 17).build());
+            addRenderableWidget(Button.builder(Component.literal("Storage"), button -> switchPanel(0))
+                .bounds(leftPos + 205, topPos + 16, 41, 17).build());
+            addRenderableWidget(Button.builder(Component.literal("Crafting"), button -> switchPanel(1))
+                .bounds(leftPos + 246, topPos + 16, 42, 17).build());
+            addRenderableWidget(Button.builder(Component.literal("Pack"), button -> switchPanel(2))
+                .bounds(leftPos + 288, topPos + 16, 36, 17).build());
             packButton = addRenderableWidget(Button.builder(Component.literal("Pack Items"), button -> send(PACK, 0))
                 .bounds(leftPos + 218, topPos + 174, 71, 18).build());
             clearGridButton = addRenderableWidget(Button.builder(Component.literal("Clear grid"), button -> send(CLEAR_GRID, 0))
@@ -133,21 +130,23 @@ public final class TerminalClient {
             refresh();
         }
 
-        private void switchPanel(boolean packing) {
-            if (menu.clientLocked || packingMode == packing) return;
-            if (packing && recipeBook.isVisible()) recipeBook.toggleVisibility();
-            packingMode = packing;
-            menu.setPackingMode(packing);
-            send(PACKING_MODE, packing ? 1 : 0);
+        private void switchPanel(int page) {
+            if (menu.clientLocked) return;
+            packingMode = page == 2;
+            craftingPage = page == 1;
+            menu.showCraftSlots = craftingPage;
+            menu.setPackingMode(packingMode);
+            send(PACKING_MODE, packingMode ? 1 : 0);
+            if (recipeBook.isVisible() != craftingPage) recipeBook.toggleVisibility();
             rebuildWidgets();
         }
 
         private boolean showBook() {
-            return recipeBook.isVisible() && !packingMode && !menu.clientLocked && !pinOpen;
+            return recipeBook.isVisible() && craftingPage && !menu.clientLocked && !pinOpen;
         }
 
         private boolean overBook(double x, double y) {
-            return showBook() && inside(x, y, bookX - 30, bookY, 177, 166);
+            return showBook() && inside(x, y, bookX, bookY, 147, 166);
         }
 
         @Override public RecipeBookComponent getRecipeBookComponent() { return recipeBook; }
@@ -236,12 +235,12 @@ public final class TerminalClient {
         @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             renderBackground(graphics);
             boolean locked = menu.clientLocked || pinOpen;
-            search.visible = !locked;
+            search.visible = !locked && storagePage();
             pin.visible = submitPin.visible = locked || pinOpen;
             clearPin.visible = pinOpen && menu.clientOwner && !menu.clientLocked;
             clearPin.active = menu.clientPinSet;
             packButton.visible = packingMode && !locked;
-            clearGridButton.visible = !packingMode && !locked;
+            clearGridButton.visible = craftingPage && !locked;
             clearGridButton.active = menu.hasCraftIngredients();
             packButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
                 && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem()
@@ -280,8 +279,8 @@ public final class TerminalClient {
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, PANEL_TEXT, false);
             if (packingMode) {
                 graphics.drawString(font, "In   →  Out", 223, 143, PANEL_TEXT, false);
-            } else {
-                graphics.drawString(font, "Crafting grid", 212, 44, PANEL_TEXT, false);
+            } else if (craftingPage) {
+                graphics.drawString(font, "Crafting", 212, 44, PANEL_TEXT, false);
                 graphics.drawString(font, "→", 264, 83, 0xffdcb77a, false);
             }
 
@@ -290,16 +289,15 @@ public final class TerminalClient {
         @Override protected void renderBg(GuiGraphics graphics, float delta, int mouseX, int mouseY) {
             int x = leftPos;
             int y = topPos;
-            graphics.fill(x, y + 3, x + imageWidth, y + imageHeight - 3, 0xff121b20);
-            graphics.fill(x + 3, y, x + imageWidth - 3, y + imageHeight, 0xff121b20);
-            graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xff526d70);
-            graphics.fillGradient(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, 0xff344749, 0xff253238);
+            graphics.fill(x, y + 3, x + imageWidth, y + imageHeight - 3, 0xff302218);
+            graphics.fill(x + 3, y, x + imageWidth - 3, y + imageHeight, 0xff302218);
+            graphics.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, 0xffa17a4f);
+            graphics.fillGradient(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, 0xff775637, 0xff473021);
             graphics.fill(x + 9, y + 12, x + 12, y + 205, 0xffae8956);
-            graphics.fill(x + 205, y + 37, x + 206, y + 207, 0xff708e8b);
-            graphics.fill(x + 210, y + 38, x + 292, y + 206, 0xff26363b);
-            graphics.fill(x + 207 + (packingMode ? 43 : 0), y + 33,
-                x + 249 + (packingMode ? 43 : 0), y + 35, 0xffdcb77a);
-            for (int i = 0; i < 45; i++) {
+            int page = packingMode ? 2 : craftingPage ? 1 : 0;
+            int[] starts = {205, 246, 288, 324};
+            graphics.fill(x + starts[page], y + 33, x + starts[page + 1], y + 35, 0xffdcb77a);
+            if (storagePage()) for (int i = 0; i < 45; i++) {
                 int px = x + 20 + i % 9 * 18;
                 int py = y + 36 + i / 9 * 18;
                 slot(graphics, px, py);
@@ -314,27 +312,29 @@ public final class TerminalClient {
             for (var entry : menu.slots) {
                 if (entry.isActive()) slot(graphics, x + entry.x - 1, y + entry.y - 1);
             }
-            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff18262d);
+            if (storagePage()) {
+            graphics.fill(x + 185, y + 36, x + 194, y + 126, 0xff3d291b);
             int thumb = maxScroll() == 0 ? 0 : 75 * scroll / maxScroll();
             graphics.fill(x + 186, y + 37 + thumb, x + 193, y + 50 + thumb, 0xffb7a176);
+            }
             if (menu.clientLocked || pinOpen) {
                 graphics.fill(x + 42, y + 51, x + 160, y + 120, 0xff393939);
-                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xff31484c);
+                graphics.fill(x + 43, y + 52, x + 159, y + 119, 0xff65472f);
                 graphics.drawCenteredString(font, menu.clientLocked ? "Enter PIN" : "Set PIN for others", x + 101, y + 57, PANEL_TEXT);
             }
-            if (mode != 0 && !menu.clientLocked) {
+            if (storagePage() && mode != 0 && !menu.clientLocked) {
                 for (int pos = 0; pos < 6; pos++) {
                     int tab = tabPage * 6 + pos;
                     if (tab > categories.size()) break;
                     int tx = x + 7 + pos * 27;
                     boolean active = tab == selected;
                     boolean hovered = inside(mouseX, mouseY, tx, y - 22, 25, 22);
-                    graphics.fill(tx, y - 19, tx + 25, y + 1, 0xff152329);
-                    graphics.fill(tx + 2, y - 22, tx + 23, y - 19, 0xff152329);
+                    graphics.fill(tx, y - 19, tx + 25, y + 1, 0xff3b281c);
+                    graphics.fill(tx + 2, y - 22, tx + 23, y - 19, 0xff3b281c);
                     graphics.fillGradient(tx + 2, y - 20, tx + 23, y + 1,
-                        active ? 0xffb4875a : hovered ? 0xff5d7e7b : 0xff45615e,
-                        active ? 0xff735339 : 0xff2a3e42);
-                    graphics.fill(tx + 4, y - 18, tx + 21, y - 2, 0xff273b40);
+                        active ? 0xffb4875a : hovered ? 0xffa67d50 : 0xff7c5938,
+                        active ? 0xff735339 : 0xff513522);
+                    graphics.fill(tx + 4, y - 18, tx + 21, y - 2, 0xff5d4029);
                     if (active) graphics.fill(tx + 2, y - 1, tx + 23, y + 2, 0xffe7be81);
                     graphics.renderItem(tab == 0 ? new ItemStack(Items.CHEST) : categories.get(tab - 1).icon(), tx + 4, y - 18);
                 }
@@ -354,12 +354,7 @@ public final class TerminalClient {
                     graphics.fill(px, py, px + 3, py + 3, modeIcon);
                 }
             }
-            var pose = graphics.pose();
-            pose.pushPose();
-            pose.translate(x + 170, y + 19, 225);
-            pose.scale(0.75F, 0.75F, 1);
-            graphics.renderItem(new ItemStack(Items.KNOWLEDGE_BOOK), 0, 0);
-            pose.popPose();
+
             int lock = (menu.clientLocked || menu.clientPinSet) ? 0xffe0b35d : 0xffc7c7c7;
             graphics.fill(x + 192, y + 19, x + 197, y + 21, lock);
             graphics.fill(x + 191, y + 20, x + 193, y + 24, lock);
@@ -386,9 +381,9 @@ public final class TerminalClient {
         }
 
         private static void slot(GuiGraphics graphics, int x, int y) {
-            graphics.fill(x, y, x + 18, y + 18, 0xff839c98);
-            graphics.fill(x, y, x + 17, y + 17, 0xff17282e);
-            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff536f72);
+            graphics.fill(x, y, x + 18, y + 18, 0xffb78d59);
+            graphics.fill(x, y, x + 17, y + 17, 0xff39281c);
+            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xff6e4c31);
         }
 
         private static boolean inside(double x, double y, int left, int top, int width, int height) {
@@ -396,13 +391,13 @@ public final class TerminalClient {
         }
 
         private int tabAt(double x, double y) {
-            if (mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
+            if (!storagePage() || mode == 0 || !inside(x, y, leftPos + 7, topPos - 22, 162, 22)) return -1;
             int tab = tabPage * 6 + ((int) x - leftPos - 7) / 27;
             return tab <= categories.size() ? tab : -1;
         }
 
         private Indexed entry(double mouseX, double mouseY) {
-            if (!inside(mouseX, mouseY, leftPos + 20, topPos + 36, 162, 90)) return null;
+            if (!storagePage() || !inside(mouseX, mouseY, leftPos + 20, topPos + 36, 162, 90)) return null;
             int index = ((int) mouseX - leftPos - 20) / 18 + (((int) mouseY - topPos - 36) / 18 + scroll) * 9;
             return index < visible.size() ? visible.get(index) : null;
         }
@@ -422,7 +417,7 @@ public final class TerminalClient {
                 return true;
             }
             if (overBook(x, y)) return true;
-            if (mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
+            if (storagePage() && mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
                 if (x < leftPos + 185) tabPage = Math.max(0, tabPage - 1);
                 else tabPage = Math.min(categories.size() / 6, tabPage + 1);
                 return true;
@@ -434,13 +429,13 @@ public final class TerminalClient {
                 refresh();
                 return true;
             }
-            if ((button == 0 || button == 1) && inside(x, y, leftPos + 20, topPos + 36, 162, 90)) {
+            if (storagePage() && (button == 0 || button == 1) && inside(x, y, leftPos + 20, topPos + 36, 162, 90)) {
                 Indexed entry = entry(x, y);
                 if (!menu.getCarried().isEmpty()) send(DEPOSIT, 0);
                 else if (entry != null) send(hasShiftDown() ? TAKE_INVENTORY : button == 1 ? TAKE_HALF : TAKE, entry.index());
                 return true;
             }
-            if (inside(x, y, leftPos + 185, topPos + 36, 9, 90)) {
+            if (storagePage() && inside(x, y, leftPos + 185, topPos + 36, 9, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), (int) Math.round((y - topPos - 42) * maxScroll() / 75)));
                 return true;
             }
@@ -449,7 +444,7 @@ public final class TerminalClient {
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
             if (overBook(x, y)) return true;
-            if (!menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, 90)) {
+            if (storagePage() && !menu.clientLocked && inside(x, y, leftPos + 20, topPos + 36, 175, 90)) {
                 scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(amount)));
                 return true;
             }
@@ -461,7 +456,7 @@ public final class TerminalClient {
                 if (key == 257 || key == 335) { sendPin(false); return true; }
                 if (key != 256) return pin.keyPressed(key, scan, modifiers) || pin.canConsumeInput();
             }
-            if (search.isFocused() && key != 256 && (search.keyPressed(key, scan, modifiers) || search.canConsumeInput())) return true;
+            if (storagePage() && search.isFocused() && key != 256 && (search.keyPressed(key, scan, modifiers) || search.canConsumeInput())) return true;
             if (key == 256 && pinOpen && !menu.clientLocked) {
                 pinOpen = false;
                 setFocused(null);
