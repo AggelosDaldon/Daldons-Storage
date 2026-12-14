@@ -4,7 +4,7 @@
   "package": "gr.daldon.storage.mixin",
   "compatibilityLevel": "JAVA_17",
   "client": [
-    "LinkedCraftingContentsMixin"
+    
   ],
   "injectors": {
     "defaultRequire": 1

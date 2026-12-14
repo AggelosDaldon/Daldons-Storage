@@ -22,7 +22,7 @@ public final class StorageGameTests {
         ItemStack stone = new ItemStack(Items.COBBLESTONE);
         test.assertTrue(vault.capacity() == 270 && vault.insert(stone, 1024) == 1024, "Base capacity and aggregate insertion");
         test.assertTrue(vault.entries().size() == 1 && vault.used() == 16, "One visible row, sixteen slots");
-        test.assertTrue(vault.upgrade() && vault.capacity() == 297, "One upgrade adds 27 slots");
+        test.assertTrue(vault.upgrade() && vault.capacity() == 324, "One upgrade adds 54 slots");
         var handler = vault.getCapability(ForgeCapabilities.ITEM_HANDLER).orElseThrow(AssertionError::new);
         test.assertTrue(handler.getSlots() == 1 && handler.getStackInSlot(0).isEmpty(), "Automation sees only one input port");
         test.assertTrue(handler.extractItem(0, 64, true).isEmpty() && handler.extractItem(0, 64, false).isEmpty()
@@ -37,7 +37,7 @@ public final class StorageGameTests {
         test.assertTrue(vault.insert(different, 1) == 1 && vault.entries().size() == 2, "NBT variants stay distinct");
         Vault copy = new Vault(vault.getBlockPos(), vault.getBlockState());
         copy.load(vault.saveWithoutMetadata());
-        test.assertTrue(copy.entries().size() == 2 && copy.used() == 16 && copy.capacity() == 297, "Vault saves slots, variants, and upgrades");
+        test.assertTrue(copy.entries().size() == 2 && copy.used() == 16 && copy.capacity() == 324, "Vault saves slots, variants, and upgrades");
         copy.lock.claim(UUID.randomUUID());
         copy.lock.set(7);
         test.assertTrue(copy.lock.matches(7) && !copy.lock.matches(70), "PIN with leading zeroes");

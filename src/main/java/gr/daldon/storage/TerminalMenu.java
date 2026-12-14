@@ -326,7 +326,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         }
         if (locked(player)) return;
         if (action.kind() == OPEN_CRAFTING) {
-            openCrafting(player);
+            setPackingMode(false);
             return;
         }
         if (action.kind() == PACK && packingMode) {

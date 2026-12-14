@@ -27,7 +27,7 @@ public final class TerminalClient {
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             MenuScreens.register(Storage.MENU.get(), Screen::new);
-            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(TerminalClient::craftingScreenInit);
+
             Storage.KITS.forEach(kit -> net.minecraft.client.renderer.item.ItemProperties.register(kit.get(),
                 Storage.id("paint"), (stack, level, entity, seed) -> stack.hasTag() ? stack.getTag().getInt("Paint") : 0));
         });
@@ -126,7 +126,26 @@ public final class TerminalClient {
         private int scroll;
         private int lastChanges = -1;
         private static final int PANEL_TEXT = 0xffe6e1d3;
-        private record RecipeEntry(CraftingRecipe recipe, ItemStack result) {}
+        private record RecipeEntry(CraftingRecipe recipe, ItemStack result, boolean available) {}
+        private boolean craftableOnly = true;
+        private Button craftFilter;
+        private int recipeTab;
+        private int recipeTabPage;
+        private List<Category> recipeTabs = List.of();
+        private void rebuildRecipeTabs() {
+            if (minecraft.level == null || minecraft.player == null) return;
+            CreativeModeTabs.tryRebuildTabContents(minecraft.level.enabledFeatures(),
+                minecraft.player.canUseGameMasterBlocks(), minecraft.level.registryAccess());
+            List<Category> tabs = new ArrayList<>();
+            for (CreativeModeTab tab : CreativeModeTabs.tabs()) {
+                if (tab.getType() != CreativeModeTab.Type.CATEGORY) continue;
+                Set<Item> items = new HashSet<>();
+                for (ItemStack stack : tab.getDisplayItems()) items.add(stack.getItem());
+                tabs.add(new Category(tab.getDisplayName().getString(), tab.getIconItem(), items, null));
+            }
+            recipeTabs = tabs;
+            recipeTab = Math.min(recipeTab, tabs.size());
+        }
         private final List<RecipeEntry> craftable = new ArrayList<>();
         private int recipeScroll;
         private int recipeCooldown;
@@ -195,6 +214,12 @@ public final class TerminalClient {
             unpackButton = addRenderableWidget(new WoodButton(leftPos + 93, topPos + 201, 76, 17, "Unpack", button -> send(UNPACK, 0)));
             previousPackPage = addRenderableWidget(new WoodButton(leftPos + 307, topPos + 48, 34, 16, "<", button -> menu.setPackingPage(menu.packingPage() - 1)));
             nextPackPage = addRenderableWidget(new WoodButton(leftPos + 307, topPos + 84, 34, 16, ">", button -> menu.setPackingPage(menu.packingPage() + 1)));
+            craftFilter = addRenderableWidget(new WoodButton(leftPos + 12, topPos + 179, 150, 17, "Craftable only", button -> {
+                craftableOnly = !craftableOnly;
+                button.setMessage(Component.literal(craftableOnly ? "Craftable only" : "All recipes"));
+                recipeScroll = 0;
+                recipesDirty = true;
+            }));
             clearGridButton = addRenderableWidget(new WoodButton(leftPos + 212, topPos + 112, 77, 16, "Clear grid", button -> send(CLEAR_GRID, 0)));
             pin = new EditBox(font, leftPos + 72, topPos + 69, 58, 15, Component.literal("PIN"));
             pin.setMaxLength(4);
@@ -207,19 +232,18 @@ public final class TerminalClient {
             clearPin = addRenderableWidget(Button.builder(Component.literal("Unlock"), button -> sendPin(true))
                 .bounds(leftPos + 72, topPos + 102, 58, 15).build());
             rebuildCategories();
+            if (craftingPage) rebuildRecipeTabs();
             refresh();
         }
 
         private void switchPanel(int page) {
             if (menu.clientLocked) return;
-            if (page == 1) {
-                send(OPEN_CRAFTING, 0);
-                return;
-            }
+
             packingMode = page == 2;
             scroll = 0;
             setFocused(null);
-            craftingPage = false;
+            craftingPage = page == 1;
+            if (craftingPage) rebuildRecipeTabs();
             menu.showCraftSlots = craftingPage;
             menu.setPackingMode(packingMode);
             send(PACKING_MODE, packingMode ? 1 : 0);
@@ -228,11 +252,11 @@ public final class TerminalClient {
             rebuildWidgets();
         }
 
-        private int maxRecipeScroll() { return Math.max(0, (craftable.size() + 8) / 9 - 5); }
+        private int maxRecipeScroll() { return Math.max(0, (craftable.size() + 6) / 7 - 7); }
 
         private RecipeEntry recipeAt(double x, double y) {
-            if (!craftingPage || !inside(x, y, leftPos + 12, topPos + 38, 162, 90)) return null;
-            int index = ((int)x - leftPos - 12) / 18 + (((int)y - topPos - 38) / 18 + recipeScroll) * 9;
+            if (!craftingPage || !inside(x, y, leftPos + 30, topPos + 38, 126, 126)) return null;
+            int index = ((int)x - leftPos - 30) / 18 + (((int)y - topPos - 38) / 18 + recipeScroll) * 7;
             return index < craftable.size() ? craftable.get(index) : null;
         }
 
@@ -250,9 +274,13 @@ public final class TerminalClient {
                 try {
                     ItemStack output = recipe.getResultItem(minecraft.level.registryAccess());
                     if (output.isEmpty() || !output.isItemEnabled(minecraft.level.enabledFeatures())) continue;
+                    var id = BuiltInRegistries.ITEM.getKey(output.getItem());
+                    if (recipeTab > 0 && !recipeTabs.get(recipeTab - 1).items().contains(output.getItem())) continue;
                     if (!query.isEmpty() && !output.getHoverName().getString().toLowerCase(Locale.ROOT).contains(query)
-                        && !recipe.getId().toString().contains(query)) continue;
-                    if (contents.canCraft(recipe, null)) craftable.add(new RecipeEntry(recipe, output.copy()));
+                        && !recipe.getId().toString().contains(query)
+                        && !(query.startsWith("@") && id.getNamespace().contains(query.substring(1)))) continue;
+                    boolean available = contents.canCraft(recipe, null);
+                    if (available || !craftableOnly) craftable.add(new RecipeEntry(recipe, output.copy(), available));
                 } catch (RuntimeException ignored) {
                     // Unsupported custom recipe previews must not crash the entire terminal.
                 }
@@ -368,6 +396,7 @@ public final class TerminalClient {
             nextPackPage.active = menu.packingPage() + 1 < menu.packingPageCount();
             unpackButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
                 && !menu.slots.get(TerminalMenu.INVENTORY_END + Packing.OUTPUT).hasItem();
+            craftFilter.visible = craftingPage && !locked;
             clearGridButton.visible = craftingPage && !locked;
             clearGridButton.active = menu.hasCraftIngredients();
             packButton.active = !locked && menu.slots.get(TerminalMenu.INVENTORY_END + Packing.INPUT).hasItem()
@@ -398,7 +427,7 @@ public final class TerminalClient {
             RecipeEntry recipe = locked ? null : recipeAt(mouseX, mouseY);
             if (recipe != null && menu.getCarried().isEmpty()) {
                 var tips = new ArrayList<>(getTooltipFromItem(minecraft, recipe.result()));
-                tips.add(Component.literal("Click to place ingredients"));
+                tips.add(Component.literal(recipe.available() ? "Click to place ingredients" : "Missing ingredients"));
                 tips.add(Component.literal("Shift-click for maximum"));
                 graphics.renderTooltip(font, tips, recipe.result().getTooltipImage(), mouseX, mouseY);
             }
@@ -409,7 +438,7 @@ public final class TerminalClient {
                 graphics.renderTooltip(font, tooltip, entry.row().item().getTooltipImage(), mouseX, mouseY);
             }
             if (!locked && inside(mouseX, mouseY, leftPos + 260, topPos + 3, 82, 11) && menu.clientCapacity >= 270) {
-                graphics.renderTooltip(font, Component.literal(((menu.clientCapacity - 270) / 27) + " upgrades installed"), mouseX, mouseY);
+                graphics.renderTooltip(font, Component.literal(((menu.clientCapacity - 270) / 54) + " upgrades installed"), mouseX, mouseY);
             }
             int tab = tabAt(mouseX, mouseY);
             if (tab >= 0 && !locked) {
@@ -438,7 +467,7 @@ public final class TerminalClient {
                 graphics.drawString(font, "Unpack transfers contents", 12, 175, PANEL_TEXT, false);
                 graphics.drawString(font, "into storage.", 12, 187, PANEL_TEXT, false);
             } else if (craftingPage) {
-                graphics.drawString(font, craftable.size() + " craftable recipes", 12, 138, PANEL_TEXT, false);
+                graphics.drawString(font, craftable.size() + " recipes", 30, 167, PANEL_TEXT, false);
                 graphics.drawString(font, "Crafting", 212, 44, PANEL_TEXT, false);
                 graphics.drawString(font, "→", 264, 83, 0xffdcb77a, false);
             } else {
@@ -472,20 +501,32 @@ public final class TerminalClient {
                 if (row.count() > 1) drawAmount(graphics, quantity(row.count()), px + 17, py + 12);
             }
             if (craftingPage && !menu.clientLocked && !pinOpen) {
-                for (int i = 0; i < 45; i++) {
-                    int px = x + 12 + i % 9 * 18;
-                    int py = y + 38 + i / 9 * 18;
+                graphics.fill(x + 27, y + 35, x + 168, y + 166, 0xff493321);
+                for (int i = 0; i < 49; i++) {
+                    int px = x + 30 + i % 7 * 18;
+                    int py = y + 38 + i / 7 * 18;
                     slot(graphics, px, py);
-                    int index = recipeScroll * 9 + i;
+                    int index = recipeScroll * 7 + i;
                     if (index >= craftable.size()) continue;
-                    ItemStack result = craftable.get(index).result();
+                    RecipeEntry row = craftable.get(index);
+                    ItemStack result = row.result();
+                    graphics.fill(px + 1, py + 1, px + 17, py + 17, row.available() ? 0xff526b40 : 0xff735044);
                     if (inside(mouseX, mouseY, px, py, 18, 18)) graphics.fill(px + 1, py + 1, px + 17, py + 17, 0x70ffffff);
                     graphics.renderItem(result, px + 1, py + 1);
                     graphics.renderItemDecorations(font, result, px + 1, py + 1);
                 }
-                graphics.fill(x + 177, y + 38, x + 184, y + 128, 0xff3d291b);
-                int thumb = maxRecipeScroll() == 0 ? 0 : 75 * recipeScroll / maxRecipeScroll();
-                graphics.fill(x + 178, y + 39 + thumb, x + 183, y + 52 + thumb, 0xffb7a176);
+                graphics.fill(x + 158, y + 38, x + 166, y + 164, 0xff3d291b);
+                int thumb = maxRecipeScroll() == 0 ? 0 : 111 * recipeScroll / maxRecipeScroll();
+                graphics.fill(x + 159, y + 39 + thumb, x + 165, y + 52 + thumb, 0xffb7a176);
+                for (int i = 0; i < 6; i++) {
+                    int tab = recipeTabPage * 6 + i;
+                    if (tab > recipeTabs.size()) break;
+                    int ty = y + 38 + i * 21;
+                    graphics.fill(x + 7, ty, x + 29, ty + 20, 0xff39281c);
+                    graphics.fill(x + 8, ty + 1, x + 28, ty + 19, tab == recipeTab ? 0xffb4875a : 0xff79583d);
+                    graphics.renderItem(tab == 0 ? new ItemStack(Items.CRAFTING_TABLE) : recipeTabs.get(tab - 1).icon(), x + 10, ty + 2);
+                }
+                graphics.drawString(font, "< >", x + 9, y + 165, PANEL_TEXT, false);
             }
             if (packingMode || craftingPage) {
                 graphics.fill(x + 184, y + 38, x + 185, y + 125, 0xffb08a60);
@@ -596,17 +637,26 @@ public final class TerminalClient {
                 }
                 return true;
             }
-            if (craftingPage && inside(x, y, leftPos + 12, topPos + 38, 162, 90)) {
+            if (craftingPage && button == 0 && inside(x, y, leftPos + 7, topPos + 38, 22, 126)) {
+                int tab = recipeTabPage * 6 + ((int)y - topPos - 38) / 21;
+                if (tab <= recipeTabs.size()) { recipeTab = tab; recipeScroll = 0; recipesDirty = true; }
+                return true;
+            }
+            if (craftingPage && button == 0 && inside(x, y, leftPos + 7, topPos + 164, 22, 12)) {
+                recipeTabPage = Math.max(0, Math.min(recipeTabs.size()/6, recipeTabPage + (x < leftPos + 18 ? -1 : 1)));
+                return true;
+            }
+            if (craftingPage && inside(x, y, leftPos + 30, topPos + 38, 126, 126)) {
                 RecipeEntry recipe = recipeAt(x, y);
-                if (button == 0 && recipe != null && minecraft.gameMode != null && menu.getCarried().isEmpty()) {
+                if (button == 0 && recipe != null && recipe.available() && minecraft.gameMode != null && menu.getCarried().isEmpty()) {
                     setFocused(null);
                     minecraft.gameMode.handlePlaceRecipe(menu.containerId, recipe.recipe(), hasShiftDown());
                     recipesDirty = true;
                 }
                 return true;
             }
-            if (craftingPage && inside(x, y, leftPos + 177, topPos + 38, 7, 90)) {
-                recipeScroll = Math.max(0, Math.min(maxRecipeScroll(), (int)Math.round((y - topPos - 42) * maxRecipeScroll() / 75)));
+            if (craftingPage && inside(x, y, leftPos + 158, topPos + 38, 8, 126)) {
+                recipeScroll = Math.max(0, Math.min(maxRecipeScroll(), (int)Math.round((y - topPos - 42) * maxRecipeScroll() / 111)));
                 return true;
             }
             if (stockPage() && mode != 0 && button == 0 && inside(x, y, leftPos + 170, topPos - 22, 31, 22)) {
@@ -636,7 +686,7 @@ public final class TerminalClient {
 
         @Override public boolean mouseScrolled(double x, double y, double amount) {
             if (menu.clientLocked || pinOpen) return true;
-            if (craftingPage && !menu.clientLocked && !pinOpen && inside(x, y, leftPos + 12, topPos + 38, 172, 90)) {
+            if (craftingPage && !menu.clientLocked && !pinOpen && inside(x, y, leftPos + 30, topPos + 38, 136, 126)) {
                 recipeScroll = Math.max(0, Math.min(maxRecipeScroll(), recipeScroll - (int)Math.signum(amount)));
                 return true;
             }

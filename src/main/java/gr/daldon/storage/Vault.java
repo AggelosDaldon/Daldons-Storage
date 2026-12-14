@@ -35,7 +35,7 @@ final class Vault extends BlockEntity {
 
     Vault(BlockPos pos, BlockState state) { super(Storage.ENTITY.get(), pos, state); }
 
-    int capacity() { return 270 + upgrades * 27; }
+    int capacity() { return 270 + upgrades * 54; }
     int used() { return used; }
     int upgradeCount() { return upgrades; }
     Collection<Entry> entries() { return entries.values(); }
@@ -77,7 +77,7 @@ final class Vault extends BlockEntity {
     }
 
     boolean upgrade() {
-        if (upgrades >= (Integer.MAX_VALUE - 270) / 27) return false;
+        if (upgrades >= (Integer.MAX_VALUE - 270) / 54) return false;
         upgrades++;
         changed();
         return true;
@@ -175,7 +175,7 @@ final class Vault extends BlockEntity {
         if (tag.hasUUID("Identity")) identity = tag.getUUID("Identity");
         lock.load(tag.getCompound("Lock"));
         ender = tag.getBoolean("Ender");
-        upgrades = Math.max(0, Math.min((Integer.MAX_VALUE - 270) / 27, tag.getInt("Upgrades")));
+        upgrades = Math.max(0, Math.min((Integer.MAX_VALUE - 270) / 54, tag.getInt("Upgrades")));
         used = 0;
         entries.clear();
         ListTag list = tag.getList("Items", Tag.TAG_COMPOUND);
