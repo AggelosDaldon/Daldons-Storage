@@ -392,6 +392,37 @@ public final class StorageGameTests {
         test.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void vanillaLinkedCrafting(GameTestHelper test) {
+        var world = test.getLevel();
+        var player = new net.minecraft.server.level.ServerPlayer(world.getServer(), world,
+            new com.mojang.authlib.GameProfile(UUID.randomUUID(), "linked-craft-test"));
+        player.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
+            new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player);
+        Vault vault = vault(test);
+        var center = vault.getBlockPos().getCenter();
+        player.moveTo(center.x + 2, center.y, center.z, 0, 0);
+        TerminalMenu terminal = new TerminalMenu(9, player.getInventory(), vault);
+        LinkedCraftingMenu crafting = new LinkedCraftingMenu(10, player.getInventory(), terminal);
+        player.containerMenu = crafting;
+        test.assertTrue(crafting.getType() == net.minecraft.world.inventory.MenuType.CRAFTING
+            && crafting.slots.size() == 46, "Uses real vanilla menu type and slot layout");
+        test.assertTrue(crafting.stillValid(player), "Local vault authorizes crafting");
+        player.getInventory().setItem(0, new ItemStack(Items.STICK, 2));
+        vault.insert(new ItemStack(Items.IRON_INGOT), 3);
+        var recipe = world.getRecipeManager().byKey(new net.minecraft.resources.ResourceLocation("minecraft", "iron_pickaxe")).orElseThrow();
+        crafting.handlePlacement(false, recipe, player);
+        test.assertTrue(vault.used() == 0 && !player.getInventory().contains(new ItemStack(Items.STICK))
+            && crafting.getSlot(0).getItem().is(Items.IRON_PICKAXE), "Native grid uses inventory and vault");
+        crafting.removed(player);
+        test.assertTrue(player.getInventory().contains(new ItemStack(Items.STICK))
+            && player.getInventory().contains(new ItemStack(Items.IRON_INGOT)), "Closing returns unused grid items");
+        vault.lock.claim(UUID.randomUUID());
+        vault.lock.set(1234);
+        test.assertTrue(!crafting.stillValid(player), "PIN changes invalidate unauthorized crafting");
+        test.succeed();
+    }
+
     private static Vault vault(GameTestHelper test) {
         BlockPos pos = test.absolutePos(new BlockPos(3, 2, 3));
         test.getLevel().setBlock(pos, Storage.BLOCK.get().defaultBlockState(), Block.UPDATE_ALL);

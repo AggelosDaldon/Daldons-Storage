@@ -209,6 +209,36 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
                 && endpointAuthorization != endpoint.lock.revision();
     }
 
+    boolean allowsCrafting(ServerPlayer player) {
+        return vault != null && inventory.player == player && !player.isSpectator()
+            && stillValid(player) && !locked(player);
+    }
+
+    Vault craftingVault() { return vault; }
+
+    void renewCraftingLink() {
+        if (endpoint != null) TerminalBlock.renew(vault);
+    }
+
+    private void openCrafting(ServerPlayer player) {
+        if (!allowsCrafting(player)) return;
+        player.openMenu(new net.minecraft.world.SimpleMenuProvider(
+            (id, inv, p) -> new LinkedCraftingMenu(id, inv, this),
+            Component.translatable("container.crafting")));
+        if (player.containerMenu instanceof LinkedCraftingMenu crafting) crafting.broadcastChanges();
+    }
+
+    void reopenStorage(ServerPlayer player) {
+        if (!allowsCrafting(player)) return;
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new net.minecraft.world.SimpleMenuProvider(
+            (id, inv, p) -> {
+                TerminalMenu next = new TerminalMenu(id, inv, vault, endpoint);
+                next.vaultAuthorization = vaultAuthorization;
+                next.endpointAuthorization = endpointAuthorization;
+                return next;
+            }, Component.translatable(endpoint == null ? "menu.daldon_storage.crate" : "block.daldon_storage.terminal")), buf -> {});
+    }
+
     private PinLock settings() { return endpoint == null ? vault.lock : endpoint.lock; }
 
     private void updatePin(ServerPlayer player, Action action) {
@@ -290,6 +320,10 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
             return;
         }
         if (locked(player)) return;
+        if (action.kind() == OPEN_CRAFTING) {
+            openCrafting(player);
+            return;
+        }
         if (action.kind() == PACK && packingMode) {
             Packing.Result result = Packing.plan(packing);
             if (result != null) {

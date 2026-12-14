@@ -27,6 +27,7 @@ public final class TerminalClient {
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             MenuScreens.register(Storage.MENU.get(), Screen::new);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(TerminalClient::craftingScreenInit);
             Storage.KITS.forEach(kit -> net.minecraft.client.renderer.item.ItemProperties.register(kit.get(),
                 Storage.id("paint"), (stack, level, entity, seed) -> stack.hasTag() ? stack.getTag().getInt("Paint") : 0));
         });
@@ -36,6 +37,62 @@ public final class TerminalClient {
         var player = Minecraft.getInstance().player;
         if (player == null || player.containerMenu.containerId != update.menu()) return;
         if (player.containerMenu instanceof TerminalMenu menu) menu.receive(update);
+        else if (player.containerMenu instanceof net.minecraft.world.inventory.CraftingMenu menu) receiveCrafting(menu, update);
+    }
+
+    private static net.minecraft.world.inventory.CraftingMenu linkedMenu;
+    private static List<Row> linkedStock = List.of();
+    private static final List<Row> pendingStock = new ArrayList<>();
+    private static long pendingRevision = Long.MIN_VALUE;
+    private static final Map<net.minecraft.client.gui.screens.Screen, Button> backButtons = new WeakHashMap<>();
+
+    private static void craftingScreenInit(net.minecraftforge.client.event.ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.CraftingScreen screen)) return;
+        var menu = screen.getMenu();
+        if (linkedMenu != menu) {
+            linkedMenu = null;
+            linkedStock = List.of();
+            pendingStock.clear();
+            pendingRevision = Long.MIN_VALUE;
+        }
+        Button back = new WoodButton(Math.max(4, screen.width - 80), 5, 75, 18, "Storage", button -> {
+            if (linkedMenu == menu)
+                CHANNEL.sendToServer(new Action(menu.containerId, BACK_STORAGE, 0, 0));
+        });
+        back.visible = linkedMenu == menu;
+        back.active = back.visible;
+        backButtons.put(screen, back);
+        event.addListener(back);
+    }
+
+    private static void receiveCrafting(net.minecraft.world.inventory.CraftingMenu menu, Update update) {
+        if (update.kind() == CRAFT_RESET) {
+            if (linkedMenu != menu) linkedStock = List.of();
+            linkedMenu = menu;
+            pendingRevision = update.revision();
+            pendingStock.clear();
+        } else if (linkedMenu == menu && pendingRevision == update.revision()) {
+            if (update.kind() == CRAFT_STOCK) pendingStock.addAll(update.rows());
+            if (update.kind() == CRAFT_COMPLETE) {
+                linkedStock = List.copyOf(pendingStock);
+                pendingStock.clear();
+                pendingRevision = Long.MIN_VALUE;
+                var minecraft = Minecraft.getInstance();
+                if (minecraft.player != null) minecraft.player.getInventory().setChanged();
+                Button back = backButtons.get(minecraft.screen);
+                if (back != null) back.active = back.visible = true;
+            }
+        }
+    }
+
+    // Invoked only by our client mixin on the actual vanilla CraftingMenu.
+    public static void appendLinkedCraftingStock(net.minecraft.world.inventory.CraftingMenu menu, StackedContents contents) {
+        if (menu != linkedMenu || Minecraft.getInstance().player == null
+            || Minecraft.getInstance().player.containerMenu != menu) return;
+        for (Row row : linkedStock) {
+            int amount = (int)Math.min(row.count(), 9L * row.item().getMaxStackSize());
+            if (amount > 0) contents.accountStack(row.item().copyWithCount(amount), amount);
+        }
     }
 
     private record Category(String name, ItemStack icon, Set<Item> items, String namespace) {}
@@ -155,10 +212,14 @@ public final class TerminalClient {
 
         private void switchPanel(int page) {
             if (menu.clientLocked) return;
+            if (page == 1) {
+                send(OPEN_CRAFTING, 0);
+                return;
+            }
             packingMode = page == 2;
             scroll = 0;
             setFocused(null);
-            craftingPage = page == 1;
+            craftingPage = false;
             menu.showCraftSlots = craftingPage;
             menu.setPackingMode(packingMode);
             send(PACKING_MODE, packingMode ? 1 : 0);
