@@ -114,7 +114,7 @@ final class ContainerBlock extends Block implements EntityBlock {
         boolean connector = held.is(Storage.CONNECTOR.get());
         boolean ender = held.is(Storage.ENDER_UPGRADE.get());
         boolean transfer = held.is(Storage.TRANSFER.get());
-        boolean painting = held.getItem() instanceof DyeItem || held.is(Items.WATER_BUCKET) && player.isShiftKeyDown();
+        boolean painting = held.getItem() instanceof DyeItem || held.is(Items.WATER_BUCKET) && state.getValue(PAINT) != 0;
         if (!monitor && !upgrade && !connector && !painting && !ender && !transfer) return InteractionResult.PASS;
         BlockPos anchor = anchor(pos, state);
         if (player instanceof ServerPlayer serverPlayer && level.hasChunkAt(anchor)
@@ -152,6 +152,18 @@ final class ContainerBlock extends Block implements EntityBlock {
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    // Handle washing before vanilla bucket placement, including when sneaking.
+    static void washCrate(net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        Level level = event.getLevel();
+        BlockState state = level.getBlockState(event.getPos());
+        if (!state.is(Storage.BLOCK.get()) || state.getValue(PAINT) == 0
+            || !event.getItemStack().is(Items.WATER_BUCKET)) return;
+        if (!level.mayInteract(event.getEntity(), event.getPos())) return;
+        InteractionResult result = state.use(level, event.getEntity(), event.getHand(), event.getHitVec());
+        event.setCancellationResult(result);
+        event.setCanceled(true);
     }
 
     private static boolean repaint(Level level, BlockState state, BlockPos anchor, int paint) {

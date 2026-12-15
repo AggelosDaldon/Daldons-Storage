@@ -61,6 +61,7 @@ public final class Storage {
         MENUS.register(bus);
         TABS.register(bus);
         TerminalNetwork.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(ContainerBlock::washCrate);
     }
 
     static ResourceLocation id(String path) {
