@@ -1,7 +1,7 @@
 name: Forge 1.20.1 build
 on:
   push:
-    branches: [storage-0.5.0]
+    branches: [storage-0.5.0, build-0.7.1-vehicle-terminal]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,6 @@ jobs:
       - run: bash gradlew runGameTestServer --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: Daldons-Storage-0.7.0
+          name: Daldons-Storage-0.7.1
           path: build/libs/*.jar
           if-no-files-found: error
