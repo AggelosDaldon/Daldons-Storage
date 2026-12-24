@@ -25,6 +25,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
     private final Inventory inventory;
     private final Vault vault;
     private final TerminalBlock.Endpoint endpoint;
+    java.util.function.Predicate<ServerPlayer> vehicleAccess;
     private final long linkRevision;
     private final SimpleContainer packing = new SimpleContainer(Packing.OUTPUT + 1);
     private ItemStack lastPackingBox;
@@ -196,6 +197,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
         var pos = vault.getBlockPos();
         if (vault.isRemoved() || vault.disassembling || !vault.getLevel().hasChunkAt(pos)
             || vault.getLevel().getBlockEntity(pos) != vault) return false;
+        if (vehicleAccess != null) return player instanceof ServerPlayer server && vehicleAccess.test(server);
         if (endpoint != null) {
             return (!enderEndpoint() || player instanceof ServerPlayer server && vault.ender && vault.lock.isOwner(server))
                 && !endpoint.isRemoved() && endpoint.linkRevision == linkRevision && player.level() == endpoint.getLevel()
@@ -218,7 +220,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
     Vault craftingVault() { return vault; }
 
     void renewCraftingLink() {
-        if (endpoint != null) TerminalBlock.renew(vault);
+        if (endpoint != null || vehicleAccess != null) TerminalBlock.renew(vault);
     }
 
     private void openCrafting(ServerPlayer player) {
@@ -236,6 +238,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
                 TerminalMenu next = new TerminalMenu(id, inv, vault, endpoint);
                 next.vaultAuthorization = vaultAuthorization;
                 next.endpointAuthorization = endpointAuthorization;
+                next.vehicleAccess = vehicleAccess;
                 return next;
             }, Component.translatable(endpoint == null ? "menu.daldon_storage.crate" : "block.daldon_storage.terminal")), buf -> {});
     }
@@ -381,7 +384,7 @@ final class TerminalMenu extends RecipeBookMenu<CraftingContainer> {
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (vault == null || !(inventory.player instanceof ServerPlayer player) || !stillValid(player)) return;
-        if (endpoint != null && player.server.getTickCount() % 20 == 0) TerminalBlock.renew(vault);
+        if ((endpoint != null || vehicleAccess != null) && player.server.getTickCount() % 20 == 0) TerminalBlock.renew(vault);
         boolean locked = locked(player);
         int state = (locked ? 1 : 0) | (settings().isOwner(player) ? 2 : 0) | (settings().isSet() ? 4 : 0);
         if (state != lockState) {
